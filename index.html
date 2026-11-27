@@ -2727,6 +2727,7 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .jr-day.on.multi { background: var(--ok); }
 .jr-day.on::after { content: ""; position: absolute; inset: -4px; }   /* bigger tap target */
 .jr-note { margin: -6px 2px 12px; font-size: 12.5px; color: var(--text-2); }
+.jr-map-btn { flex: 0 0 auto; margin-top: 18px; padding: 9px 13px; font-size: 13.5px; }
 .jr-mhead { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 18px 0 8px; }
 .jr-group:first-child .jr-mhead { margin-top: 4px; }
 .jr-tl { list-style: none; margin: 0; padding: 0; position: relative; }
@@ -2769,8 +2770,7 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .tlr-note { margin-top: 6px; font-size: 12px; color: var(--text-2); }
 .tlr-dates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tlr-date { border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: var(--radius-pill); padding: 5px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
-.tlr-date[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
-.tlr-date:disabled { cursor: default; opacity: 1; }
+.tlr-date { cursor: default; font-weight: 700; }
 .tlr-mapbox { margin-top: 8px; }
 .tlr-map { height: 230px; border-radius: var(--radius-sm); overflow: hidden; background: #e3ebf2; }
 .tlr-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2); margin-top: 6px; }
@@ -3934,6 +3934,13 @@ const I18N = {
     tlDeleteHint: "Deine Entscheidungen bleiben erhalten (gemachte Touren, gespeicherte Ausflüge); nur die Wege aus der Zeitachse werden vom Gerät entfernt.",
     tlDeleted: "Zeitachsen-Daten gelöscht",
     tlRange: (a, b) => `${a} – ${b}`,
+    tlAlsoDone: ds => `Schon gemacht am ${ds} – auch an diesem Tag?`,
+    tlPart: (i, n) => `Teil ${i} von ${n} an diesem Tag`,
+    tlShowPath: "Deinen Weg aus der Zeitachse zeigen",
+    tlPathShown: ds => `Dein Weg am ${ds} (gestrichelt)`,
+    pillOwn: n => `🕘 Eigene Touren (${n})`,
+    jrMapBtn: "Karte",
+    mapDoneTitle: (y, n) => `✓ Gemacht${y ? ` ${y}` : ""} · ${n} ${n === 1 ? "Tour" : "Touren"}`,
     hideDone: "✓ Gemachte Touren ausblenden",
     savedExportBtn: "⬇️ JSON Export",
     savedImportBtn: "⬆️ JSON Import",
@@ -4290,6 +4297,13 @@ const I18N = {
     tlDeleteHint: "Your decisions stay (tours done, saved trips); only the routes from the Timeline are removed from the device.",
     tlDeleted: "Timeline data deleted",
     tlRange: (a, b) => `${a} – ${b}`,
+    tlAlsoDone: ds => `Already done on ${ds} – this day too?`,
+    tlPart: (i, n) => `Part ${i} of ${n} that day`,
+    tlShowPath: "Show your route from the Timeline",
+    tlPathShown: ds => `Your route on ${ds} (dashed)`,
+    pillOwn: n => `🕘 Own tours (${n})`,
+    jrMapBtn: "Map",
+    mapDoneTitle: (y, n) => `✓ Done${y ? ` ${y}` : ""} · ${n} ${n === 1 ? "tour" : "tours"}`,
     hideDone: "✓ Hide tours already done",
     savedExportBtn: "⬇️ Export JSON",
     savedImportBtn: "⬆️ Import JSON",
@@ -4456,10 +4470,46 @@ function loadValidDone() {
   return out;
 }
 
+/* every date a tour was done: {tourId: ["YYYY-MM-DD", ...]} newest first; "done" keeps the newest date */
+const isIsoDate = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ""));
+function loadDoneLog() {
+  const raw = store.get("doneLog", {});
+  const out = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [id, arr] of Object.entries(raw)) {
+      if (!BY_ID[id] || !Array.isArray(arr)) continue;
+      const v = [...new Set(arr.filter(isIsoDate))].sort().reverse();
+      if (v.length) out[id] = v;
+    }
+  }
+  return out;
+}
+
 /* Timeline review (see "Zeitachse" below): {created, range, items: [...]} */
 function loadTl() {
   const v = store.get("tlReview", null);
-  return v && typeof v === "object" && Array.isArray(v.items) ? v : null;
+  if (!v || typeof v !== "object" || !Array.isArray(v.items)) return null;
+  v.items = tlNormalizeItems(v.items);
+  return v;
+}
+/* one review item per tour and day. Older review data (one item per tour with a picked date) is
+   converted: the picked day keeps the decision, the other days come back for review. */
+function tlNormalizeItems(items) {
+  const out = [];
+  for (const it of items || []) {
+    if (it && it.type === "tour" && Array.isArray(it.dates)) {
+      const pick = Math.min(it.pick || 0, it.dates.length - 1);
+      it.dates.forEach((x, i) => {
+        if (!x || !x.d) return;
+        let status = "pending";
+        if (it.status === "no") status = "no";
+        else if (i === pick && (it.status === "yes" || it.status === "auto")) status = it.status;
+        out.push({k: `tour:${it.id}:${x.d}`, type: "tour", id: it.id, d: x.d, cov: x.cov, walkKm: x.walkKm, path: x.path, box: x.box,
+          conf: i === 0 ? it.conf : "likely", often: it.often, shared: i === 0 && it.shared, mode: it.mode, status, pre: i === pick && it.pre});
+      });
+    } else if (it) out.push(it);
+  }
+  return out;
 }
 
 function loadValidFavs() {
@@ -4536,7 +4586,10 @@ let state = {
   mapPinned: store.get("mapPinned", false) === true,
   favs: loadValidFavs(),
   done: loadValidDone(),
+  doneLog: loadDoneLog(),
   tl: loadTl(),
+  showTlPath: false,
+  mapDone: null,
   tlOpen: false,
   tlFilter: "pending",
   jrYear: null,
@@ -4978,9 +5031,12 @@ function getSelectedWindow(t, baseKey, dayKey, opts) {
 }
 
 function matchesFilter(t) {
+  // Tagebuch → Karte: exactly the tours done in the chosen year
+  if (state.mapDone && state.tab === "karte") return isDoneIn(t.id, state.mapDone);
   if (state.hideDone && isDone(t.id)) return false;
   if (state.sourceFilter === "my_tours" && !["shortcut", "mapy", "my_tours", "user"].includes(t.source)) return false;
   if (state.sourceFilter === "curated" && t.source !== "curated") return false;
+  if (state.sourceFilter === "own" && t.source !== "user") return false;
   if (state.regionFilter && t.region !== state.regionFilter) return false;
   if (state.loopOnly && !isClosedLoopHike(t)) return false;
   if (state.eveningSunOnly && t.eveningSun !== true) return false;
@@ -5125,10 +5181,13 @@ function renderDays() {
 function renderPills() {
   const tDict = T();
   const isAll = !state.sourceFilter && !state.regionFilter && !state.loopOnly && !state.eveningSunOnly && !state.feasibleTime;
-  $("#pills").innerHTML = tDict.pills.map(([k, lbl]) => {
+  const pills = tDict.pills.slice();
+  const nOwn = TOURS.filter(t => t.source === "user").length;
+  if (nOwn) pills.splice(pills.findIndex(x => x[0] === "my_tours") + 1, 0, ["own", tDict.pillOwn(nOwn)]);
+  $("#pills").innerHTML = pills.map(([k, lbl]) => {
     let pressed = false;
     if (k === "all") pressed = isAll;
-    else if (k === "my_tours" || k === "curated") pressed = state.sourceFilter === k;
+    else if (k === "my_tours" || k === "curated" || k === "own") pressed = state.sourceFilter === k;
     else if (["pfaelzerwald", "schwarzwald", "odenwald"].includes(k)) pressed = state.regionFilter === k;
     else if (k === "loop") pressed = state.loopOnly;
     else if (k === "evening_sun") pressed = state.eveningSunOnly;
@@ -5398,7 +5457,10 @@ function drawOverview() {
     if (pts.length < 2 && t.transit?.startStop?.lat != null) {
       const ss = t.transit.startStop;
       const es = t.transit.endStop || ss;
-      pts = [[bInfo.lat, bInfo.lon], [Number(ss.lat), Number(ss.lon)], [Number(es.lat), Number(es.lon)]];
+      // done map: no straight line from home, just the place itself
+      pts = state.mapDone && state.tab === "karte"
+        ? [[Number(ss.lat), Number(ss.lon)], [Number(es.lat), Number(es.lon)]]
+        : [[bInfo.lat, bInfo.lon], [Number(ss.lat), Number(ss.lon)], [Number(es.lat), Number(es.lon)]];
     }
     if (pts.length >= 2) {
       const baseWeight = hasGpx ? 3.5 : 2.5;
@@ -5542,19 +5604,54 @@ function fmtDoneDate(iso) {
 function doneChipHTML(id) {
   if (!isDone(id)) return "";
   const d = fmtDoneDate(state.done[id]);
-  return `<span class="chip done-chip" title="${esc(d ? T().doneOn(d) : T().doneChip)}">✓ ${esc(T().doneChip)}</span>`;
+  const n = doneDates(id).length;
+  return `<span class="chip done-chip" title="${esc(d ? T().doneOn(d) : T().doneChip)}">✓ ${esc(T().doneChip)}${n > 1 ? ` ${n}×` : ""}</span>`;
+}
+
+function doneDates(id) {
+  const s = new Set((state.doneLog && state.doneLog[id]) || []);
+  const d = state.done && state.done[id];
+  if (isIsoDate(d)) s.add(d);
+  return [...s].sort().reverse();
+}
+function saveDone() {
+  store.set("done", state.done);
+  store.set("doneLog", state.doneLog);
+}
+function addDoneDate(id, d) {
+  if (!id || !BY_ID[id]) return;
+  const all = new Set(doneDates(id));
+  if (isIsoDate(d)) all.add(d);
+  const arr = [...all].sort().reverse();
+  if (arr.length) { state.doneLog[id] = arr; state.done[id] = arr[0]; }
+  else if (!isDone(id)) state.done[id] = "";
+  saveDone();
+}
+function removeDoneDate(id, d) {
+  const arr = doneDates(id).filter(x => x !== d);
+  if (arr.length) { state.doneLog[id] = arr; state.done[id] = arr[0]; }
+  else { delete state.doneLog[id]; delete state.done[id]; }
+  saveDone();
+}
+function isDoneIn(id, yr) {
+  if (!isDone(id)) return false;
+  return yr === "all" || yr == null || doneDates(id).some(d => d.startsWith(`${yr}-`));
 }
 
 function toggleDone(id) {
   if (!id || !BY_ID[id]) return;
   const tDict = T();
   const was = isDone(id);
-  if (was) delete state.done[id];
-  else {
+  if (was) {
+    delete state.done[id];
+    delete state.doneLog[id];
+    saveDone();
+    // Timeline matches of this tour no longer count as done
+    if (state.tl) { state.tl.items.forEach(it => { if (it.type === "tour" && it.id === id && (it.status === "yes" || it.status === "auto")) it.status = "no"; }); saveTl(); }
+  } else {
     const n = new Date();
-    state.done[id] = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+    addDoneDate(id, `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`);
   }
-  store.set("done", state.done);
   document.querySelectorAll(`#detailDoneBtn[data-done-id="${CSS && CSS.escape ? CSS.escape(id) : id}"]`).forEach(btn => {
     btn.setAttribute("aria-pressed", String(!was));
     const lbl = was ? tDict.doneAdd : tDict.doneRemove;
@@ -5655,8 +5752,10 @@ function renderMapSheet() {
   renderMapRegions();
   const fb = $("#mapFocus");
   if (fb) {
-    fb.hidden = !focus;
+    fb.hidden = !focus && !state.mapDone;
+    $("#mapFocusOpen").hidden = !focus;
     if (focus) $("#mapFocusName").textContent = tourTitle(focus);
+    else if (state.mapDone) $("#mapFocusName").textContent = tDict.mapDoneTitle(state.mapDone === "all" ? "" : state.mapDone, TOURS.filter(t => isDoneIn(t.id, state.mapDone)).length);
   }
   const dayLbl = (tDict.days.find(d => d[0] === state.day) || ["", ""])[1];
   $("#mapSheetBaseChip").textContent = `${state.base === "karlsruhe" ? "❤️ Karlsruhe" : "🏠 Jugenheim"} · ${dayLbl}`;
@@ -5827,6 +5926,13 @@ function drawSingle(t) {
     stepBuckets.site.push({kind: "site", pts: [fwdEnd], layer: null, point: true});
   }
 
+  // your own route from the Timeline on the day(s) you did this tour (dashed)
+  if (state.showTlPath && state.sel === t.id) {
+    tlPathsFor(t.id).forEach(x => {
+      const pts = decodePoly(x.path);
+      if (pts.length >= 2) singleGroup.addLayer(L.polyline(pts, {color: "#D6336C", weight: 3.5, opacity: 0.95, dashArray: "7 6", interactive: false}));
+    });
+  }
   currentBounds = bounds;
   buildMapSteps(t, stepBuckets, fwd, rev);
   setTimeout(updateLineLabels, 0);
@@ -6422,7 +6528,8 @@ function buildFavExportJson() {
     version: 1,
     exportedAt: new Date().toISOString(),
     favs: state.favs.slice(),
-    done: Object.assign({}, state.done)
+    done: Object.assign({}, state.done),
+    doneLog: Object.assign({}, state.doneLog)
   }, null, 2);
 }
 
@@ -6469,6 +6576,9 @@ function importFavoritesJson(rawText) {
       if (BY_ID[id] && !isDone(id)) { state.done[id] = typeof d === "string" ? d.slice(0, 10) : ""; nDone++; }
     }
     if (nDone) store.set("done", state.done);
+    if (parsed.doneLog && typeof parsed.doneLog === "object" && !Array.isArray(parsed.doneLog)) {
+      for (const [id, arr] of Object.entries(parsed.doneLog)) if (BY_ID[id] && Array.isArray(arr)) arr.forEach(d => addDoneDate(id, d));
+    }
   }
   const arr = Array.isArray(parsed)
     ? parsed
@@ -7215,6 +7325,7 @@ $("#tripView")?.addEventListener("click", e => {
 
 function setTab(tab, opts) {
   const next = ["entdecken", "karte", "gemerkt", "tagebuch", "unterwegs"].includes(tab) ? tab : "entdecken";
+  if (next !== "karte") state.mapDone = null;
   closeAppSheet({clear: true});
   if (state.sel) {
     state.sel = null;
@@ -8550,6 +8661,7 @@ function renderDetailInner(t) {
         ${[["all", tDict.legAll], ["out", tDict.legOut], ["ret", tDict.legRet]].map(([k, lbl]) => `<button type="button" data-leg="${k}" aria-pressed="${(state.mapLegFilter || "all") === k}">${esc(lbl)}</button>`).join("")}
       </div>
       <span class="dt-legbar-info">${hasKm ? `🥾 ${esc(kmStr)} km${hmUp ? ` · ↗ ${hmUp} hm` : ""}` : ""}</span>
+      ${tlPathsFor(t.id).length ? `<button type="button" class="dt-pin dt-tlbtn" id="dtTlBtn" aria-pressed="${Boolean(state.showTlPath)}" aria-label="${esc(tDict.tlShowPath)}" title="${esc(tDict.tlShowPath)}"><span aria-hidden="true">🕘</span></button>` : ""}
       <button type="button" class="dt-pin" id="dtPinBtn" aria-pressed="${Boolean(state.mapPinned)}" aria-label="${esc(state.mapPinned ? tDict.mapUnpin : tDict.mapPin)}" title="${esc(state.mapPinned ? tDict.mapUnpin : tDict.mapPin)}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg></button>
     </div>
     </div>
@@ -8712,6 +8824,17 @@ $("#detail").addEventListener("click", e => {
   }
   if (e.target.closest("#dtPinBtn")) {
     setMapPinned(!state.mapPinned);
+    return;
+  }
+  const tlBtn = e.target.closest("#dtTlBtn");
+  if (tlBtn) {
+    state.showTlPath = !state.showTlPath;
+    tlBtn.setAttribute("aria-pressed", String(state.showTlPath));
+    const t = BY_ID[state.sel];
+    if (t) {
+      drawSingle(t);
+      if (state.showTlPath) toast(T().tlPathShown(tlPathsFor(t.id).map(x => tlFmtDate(x.d)).join(", ")), {ms: 4500});
+    }
     return;
   }
   const legBtn = e.target.closest(".dt-legbar button[data-leg]");
@@ -9198,9 +9321,15 @@ function deleteUserTour(id) {
 
 /* ---------- Tagebuch: done tours as statistics, year calendar and timeline ---------- */
 function journalEntries() {
-  return Object.entries(state.done || {}).map(([id, d]) => ({t: BY_ID[id], d: /^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? String(d) : ""}))
-    .filter(x => x.t)
-    .sort((a, b) => (b.d || "0").localeCompare(a.d || "0") || tourTitle(a.t).localeCompare(tourTitle(b.t)));
+  const out = [];
+  for (const id of Object.keys(state.done || {})) {
+    const t = BY_ID[id];
+    if (!t) continue;
+    const ds = doneDates(id);
+    if (ds.length) ds.forEach(d => out.push({t, d}));
+    else out.push({t, d: ""});
+  }
+  return out.sort((a, b) => (b.d || "0").localeCompare(a.d || "0") || tourTitle(a.t).localeCompare(tourTitle(b.t)));
 }
 function jrStatsHTML(list) {
   const tDict = T();
@@ -9257,7 +9386,7 @@ function jrEntryHTML(x) {
       <img class="jr-img" src="${esc(t.img || `img/${t.id}.jpg`)}" alt="" loading="lazy" decoding="async" width="64" height="56">
       <div class="jr-body">
         <div class="jr-title">${esc(tourTitle(t))}</div>
-        <div class="jr-meta">${esc(meta)}${t.fromTimeline ? ` <span class="jr-tag">🕘 ${esc(tDict.jrFromTl)}</span>` : ""}</div>
+        <div class="jr-meta">${esc(meta)}${doneDates(t.id).length > 1 ? ` <span class="jr-tag">↻ ${doneDates(t.id).length}×</span>` : ""}${t.fromTimeline ? ` <span class="jr-tag">🕘 ${esc(tDict.jrFromTl)}</span>` : ""}</div>
       </div>
     </div>
   </li>`;
@@ -9298,7 +9427,8 @@ function renderJournalView() {
   const tl = groups.map(g => `<section class="jr-group"><h2 class="jr-mhead">${esc(monthLbl(g.key))} <span class="chip">${g.items.length}</span></h2><ol class="jr-tl">${g.items.map(jrEntryHTML).join("")}</ol></section>`).join("");
   const chip = (v, l) => `<button type="button" data-jr-year="${v}" aria-pressed="${String(yr) === String(v)}">${esc(l)}</button>`;
   view.innerHTML = `<div class="saved-shell jr-shell">
-    <div class="tab-head"><div class="tab-head-text"><span class="tab-kicker">${esc(tDict.jrKicker(all.length))}</span><h1 class="tab-title">${esc(tDict.navTagebuch)}</h1></div></div>
+    <div class="tab-head"><div class="tab-head-text"><span class="tab-kicker">${esc(tDict.jrKicker(all.length))}</span><h1 class="tab-title">${esc(tDict.navTagebuch)}</h1></div>
+      <button type="button" class="act jr-map-btn" id="jrMapBtn">🗺 ${esc(tDict.jrMapBtn)}</button></div>
     ${tlBox}
     <div class="tl-filters jr-years">${years.map(y => chip(y, String(y))).join("")}${chip("all", tDict.jrAll)}</div>
     ${jrStatsHTML(list)}
@@ -9309,6 +9439,13 @@ function renderJournalView() {
 }
 $("#journalView")?.addEventListener("click", e => {
   if (e.target.closest("#jrTlBtn")) { setTab("gemerkt"); openTlReview(); return; }
+  if (e.target.closest("#jrMapBtn")) {
+    const yr = state.jrYear === null ? "all" : state.jrYear;
+    setTab("karte");
+    state.mapDone = yr;
+    setMapFocus(null);
+    return;
+  }
   const yb = e.target.closest("[data-jr-year]");
   if (yb) {
     state.jrYear = yb.dataset.jrYear === "all" ? "all" : Number(yb.dataset.jrYear);
@@ -9362,38 +9499,90 @@ function tlFmtDate(d, long) {
     long ? {weekday: "short", day: "2-digit", month: "2-digit", year: "numeric"} : {day: "2-digit", month: "2-digit", year: "numeric"});
 }
 const tlKm = v => (Math.round(Number(v || 0) * 10) / 10).toLocaleString(state.lang === "en" ? "en-GB" : "de-DE");
+function tlTripTourId(it) {
+  return `user-tl-${it.d}${it.part ? `-${it.part}` : ""}`;
+}
+function tlPathsFor(id) {
+  return (state.tl?.items || []).filter(it => (it.status === "yes" || it.status === "auto") && it.path
+    && ((it.type === "tour" && it.id === id) || (it.type === "trip" && it.tourId === id))).map(it => ({d: it.d, path: it.path}));
+}
+function tlAcceptTrip(it) {
+  let t = it.tourId && BY_ID[it.tourId];
+  if (!t) {
+    const nt = userTourFromTimeline(it);
+    t = BY_ID[nt.id] || nt;
+    if (t === nt) { TOURS.push(nt); BY_ID[nt.id] = nt; saveUserTours(); }
+    it.tourId = t.id;
+  }
+  addDoneDate(t.id, it.d);
+  it.status = "yes";
+}
+function tlRefreshTripTour(it) {   // better place names in a newer review file
+  const t = it.tourId && BY_ID[it.tourId];
+  if (!t || !t.fromTimeline || !it.place || t.title?.de === I18N.de.tlTripTitle(it.place)) return;
+  t.title = {de: I18N.de.tlTripTitle(it.place), en: I18N.en.tlTripTitle(it.place)};
+  saveUserTours();
+}
 function importTimelineReview(p) {
   if (!p || p.kind !== "sw-timeline-review" || !Array.isArray(p.tours) || !Array.isArray(p.trips)) {
     toast(T().tlBadFile);
     return false;
   }
-  const old = new Map((state.tl?.items || []).map(it => [it.k, it]));
+  const old = new Map(tlNormalizeItems(state.tl?.items || []).map(it => [it.k, it]));
+  const used = new Set();
   const items = [];
   let nAuto = 0;
   for (const x of p.tours) {
-    if (!x || !BY_ID[x.id] || !Array.isArray(x.dates) || !x.dates.length) continue;
-    const k = `tour:${x.id}`;
-    const prev = old.get(k);
-    const it = Object.assign({k, type: "tour"}, x, prev ? {status: prev.status, pick: prev.pick || 0, pre: prev.pre} : {status: "pending", pick: 0});
-    if (!prev) {
-      if (isDone(x.id)) { it.status = "yes"; it.pre = true; }          // already marked by hand
-      else if (x.conf === "sure") { state.done[x.id] = x.dates[0].d; it.status = "auto"; nAuto++; }
-    }
-    items.push(it);
+    if (!x || !BY_ID[x.id] || !Array.isArray(x.dates)) continue;
+    x.dates.forEach((dd, i) => {
+      if (!dd || !dd.d) return;
+      const k = `tour:${x.id}:${dd.d}`;
+      const prev = old.get(k);
+      const it = {k, type: "tour", id: x.id, d: dd.d, cov: dd.cov, walkKm: dd.walkKm, path: dd.path, box: dd.box,
+        conf: i === 0 ? x.conf : "likely", often: x.often, shared: i === 0 && x.shared, mode: x.mode, status: "pending"};
+      if (prev) { used.add(k); it.status = prev.status; it.pre = prev.pre; }
+      else if (doneDates(x.id).includes(dd.d)) { it.status = "yes"; it.pre = true; }     // already marked by hand
+      else if (i === 0 && x.conf === "sure" && !isDone(x.id)) { addDoneDate(x.id, dd.d); it.status = "auto"; nAuto++; }
+      items.push(it);
+    });
   }
-  const ownDays = new Map(TOURS.filter(t => t.source === "user" && t.fromTimeline).map(t => [t.fromTimeline.d, t.id]));
   for (const x of p.trips) {
     if (!x || !x.key || !x.d) continue;
     const prev = old.get(x.key);
-    const it = Object.assign({k: x.key, type: "trip"}, x, prev ? {status: prev.status, tourId: prev.tourId || ""} : {status: "pending", tourId: ""});
-    if (!prev && ownDays.has(x.d)) { it.status = "yes"; it.tourId = ownDays.get(x.d); }
+    const it = Object.assign({k: x.key, type: "trip"}, x, {status: "pending", tourId: ""});
+    if (prev) {
+      used.add(x.key);
+      it.status = prev.status;
+      it.tourId = prev.tourId || "";
+      tlRefreshTripTour(it);
+    } else {
+      const merged = x.part ? old.get(`tl-${x.d}`) : null;     // this day used to be one combined trip
+      if (merged) {
+        used.add(merged.k);
+        if (merged.status === "no") it.status = "no";
+        else if (merged.status === "yes") tlAcceptTrip(it);
+      } else if (BY_ID[tlTripTourId(it)]) {
+        it.status = "yes";
+        it.tourId = tlTripTourId(it);
+        addDoneDate(it.tourId, it.d);
+      }
+    }
     items.push(it);
   }
-  for (const [k, it] of old) if (it.status !== "pending" && !items.some(x => x.k === k)) items.push(it);
+  // combined day trips that are now split into parts: their old own tour goes away
+  for (const k of used) {
+    const o = old.get(k);
+    if (o && o.type === "trip" && o.tourId && !items.some(x => x.tourId === o.tourId)) {
+      removeDoneDate(o.tourId, o.d);
+      if (BY_ID[o.tourId]?.fromTimeline) deleteUserTour(o.tourId);
+    }
+  }
+  for (const [k, it] of old) if (!used.has(k) && it.status !== "pending") items.push(it);
   state.tl = {created: p.created || "", range: Array.isArray(p.range) ? p.range : [], items};
   saveTl();
-  store.set("done", state.done);
+  saveDone();
   toast(T().tlImported(nAuto, tlCounts().pending), {ms: 6000});
+  renderPills();
   renderList();
   if (state.tab === "gemerkt" && !state.sel) renderSavedView();
   if (state.tab === "tagebuch" && !state.sel) renderJournalView();
@@ -9409,7 +9598,7 @@ function userTourFromTimeline(it) {
   const kmDe = km >= 1 ? String(Math.round(km * 10) / 10).replace(".", ",") : "", kmEn = km >= 1 ? String(Math.round(km * 10) / 10) : "";
   const walkMin = hasWalk ? sacWalkMin(km, 0, 0) : 0;
   const t = {
-    id: `user-tl-${it.d}`, source: "user", region: regionOfCoord(s0.lat, s0.lon), category: "eigene",
+    id: tlTripTourId(it), source: "user", region: regionOfCoord(s0.lat, s0.lon), category: "eigene",
     ring: hasWalk ? haversineM(walk[0], walk[walk.length - 1]) < 300 : s0.name === s1.name,
     difficulty: km < 6 ? "leicht" : (km > 12 ? "schwer" : "mittel"),
     title: {de: I18N.de.tlTripTitle(it.place), en: I18N.en.tlTripTitle(it.place)},
@@ -9422,32 +9611,22 @@ function userTourFromTimeline(it) {
         startCoord: walk[0], endCoord: walk[walk.length - 1]}
       : {hasGpx: false, distKm: 0, elevGainM: 0, elevLossM: 0, walkMin: 0, poly5: "", elevProfile: [], startCoord: null, endCoord: null},
     durationMin: (walkMin || 60) + 240, plans: {}, importedAt: new Date().toISOString(),
-    fromTimeline: {d: it.d}
+    fromTimeline: {d: it.d, part: it.part || 0}
   };
   t.img = USER_TOUR_IMG;
   return t;
 }
 function tlDecide(it, act) {
   if (act === "yes") {
-    if (it.type === "tour") state.done[it.id] = (it.dates[it.pick || 0] || it.dates[0]).d;
-    else {
-      let t = it.tourId && BY_ID[it.tourId];
-      if (!t) {
-        t = userTourFromTimeline(it);
-        if (BY_ID[t.id]) t = BY_ID[t.id];
-        else { TOURS.push(t); BY_ID[t.id] = t; saveUserTours(); }
-        it.tourId = t.id;
-      }
-      state.done[t.id] = it.d;
-    }
-    it.status = "yes";
+    if (it.type === "tour") { addDoneDate(it.id, it.d); it.status = "yes"; }
+    else tlAcceptTrip(it);
   } else if (act === "no") {
     it.status = "no";
   } else if (act === "undo") {
     if (it.pre) return;
-    if (it.type === "tour") delete state.done[it.id];
+    if (it.type === "tour") removeDoneDate(it.id, it.d);
     else if (it.tourId) {
-      delete state.done[it.tourId];
+      removeDoneDate(it.tourId, it.d);
       if (BY_ID[it.tourId]?.fromTimeline) deleteUserTour(it.tourId);
       it.tourId = "";
     }
@@ -9455,8 +9634,8 @@ function tlDecide(it, act) {
   } else if (act === "restore") {
     it.status = "pending";
   }
-  store.set("done", state.done);
   saveTl();
+  renderPills();
   renderList();
   renderSavedView();
 }
@@ -9476,16 +9655,21 @@ function tlCardHTML(it) {
   const tDict = T();
   const isTour = it.type === "tour";
   const t = isTour ? BY_ID[it.id] : (it.tourId && BY_ID[it.tourId]);
-  const dates = isTour ? it.dates : [{d: it.d, walkKm: it.walkKm}];
-  const pick = Math.min(it.pick || 0, dates.length - 1);
   const conf = it.status === "auto" ? "auto" : (isTour ? it.conf : "trip");
   const badge = {auto: tDict.tlAuto, sure: tDict.tlSure, likely: tDict.tlLikely, trip: tDict.tlTripBadge}[conf];
   const title = isTour ? tourTitle(t) : tDict.tlTripTitle(it.place);
   const sub = isTour ? tourSub(t)
     : [(it.modes || []).map(m => TL_MODE_ICO[m] || "").join(""), it.walkKm >= 1 ? tDict.tlWalk(tlKm(it.walkKm)) : "", tDict.tlFar(it.maxKm)].filter(Boolean).join(" · ");
   const img = isTour ? (t.img || `img/${t.id}.jpg`) : USER_TOUR_IMG;
-  const notes = [it.pre ? tDict.tlPre : "", it.often ? tDict.tlOften : "", it.shared ? tDict.tlShared : ""].filter(Boolean);
-  const chips = dates.map((x, i) => `<button type="button" class="tlr-date" data-tl-pick="${i}" aria-pressed="${i === pick}"${dates.length < 2 ? " disabled" : ""}>${esc(tlFmtDate(x.d, true))}${x.walkKm >= 0.5 ? ` · 🥾 ${esc(tlKm(x.walkKm))} km` : ""}</button>`).join("");
+  const others = isTour && it.status === "pending" ? doneDates(it.id).filter(d => d !== it.d) : [];
+  const notes = [
+    it.pre ? tDict.tlPre : "",
+    others.length ? tDict.tlAlsoDone(others.map(d => tlFmtDate(d)).join(", ")) : "",
+    it.often ? tDict.tlOften : "",
+    it.shared ? tDict.tlShared : "",
+    !isTour && it.parts > 1 ? tDict.tlPart(it.part, it.parts) : ""
+  ].filter(Boolean);
+  const chip = `<span class="tlr-date">${esc(tlFmtDate(it.d, true))}${it.walkKm >= 0.5 ? ` · 🥾 ${esc(tlKm(it.walkKm))} km` : ""}</span>`;
   const btn = (a, lbl, cls) => `<button type="button" class="act${cls ? " " + cls : ""}" data-tl-act="${a}">${esc(lbl)}</button>`;
   const acts = it.status === "pending"
     ? btn("map", tDict.tlMap) + btn("no", tDict.tlNo) + btn("yes", isTour ? tDict.tlYes : tDict.tlYesTrip, "primary")
@@ -9499,7 +9683,7 @@ function tlCardHTML(it) {
       <span class="tlr-badge" data-conf="${conf}">${esc(badge)}</span>
     </div>
     ${notes.length ? `<div class="tlr-note">${notes.map(esc).join(" · ")}</div>` : ""}
-    <div class="tlr-dates">${chips}</div>
+    <div class="tlr-dates">${chip}</div>
     <div class="tlr-mapbox" hidden><div class="tlr-legend"></div></div>
     <div class="tlr-acts">${acts}</div>
   </article>`;
@@ -9511,9 +9695,9 @@ function renderTlReview() {
   const f = state.tlFilter;
   const want = it => tlValid(it) && (f === "pending" ? it.status === "pending" : f === "no" ? it.status === "no" : (it.status === "yes" || it.status === "auto"));
   const items = state.tl.items.filter(want);
-  const dOf = it => (it.type === "tour" ? (it.dates[it.pick || 0] || it.dates[0]).d : it.d) || "";
+  const dOf = it => it.d || "";
   const tours = items.filter(i => i.type === "tour").sort((a, b) => ((a.conf === "sure") === (b.conf === "sure") ? 0 : a.conf === "sure" ? -1 : 1) || dOf(b).localeCompare(dOf(a)));
-  const trips = items.filter(i => i.type === "trip").sort((a, b) => dOf(b).localeCompare(dOf(a)));
+  const trips = items.filter(i => i.type === "trip").sort((a, b) => dOf(b).localeCompare(dOf(a)) || (a.part || 0) - (b.part || 0));
   const rg = state.tl.range || [];
   const fb = (k, lbl) => `<button type="button" data-tl-filter="${k}" aria-pressed="${f === k}">${esc(lbl)}</button>`;
   saved.innerHTML = `<div class="saved-shell tl-shell">
@@ -9555,8 +9739,6 @@ function tlDrawMap(card, it) {
   if (!tlMap) return;
   const tDict = T();
   tlMapLayers.clearLayers();
-  const dates = it.type === "tour" ? it.dates : [it];
-  const x = dates[Math.min(it.pick || 0, dates.length - 1)] || {};
   if (it.type === "tour") {
     const t = BY_ID[it.id];
     const lines = [];
@@ -9567,11 +9749,11 @@ function tlDrawMap(card, it) {
     [...fwd, ...(mid && mid.segs ? mid.segs : []), ...rev].forEach(s => { const c = getSegmentCoords(s); if (c.length >= 2) lines.push(c); });
     lines.forEach(c => L.polyline(c, {color: "#0F4C5C", weight: 5, opacity: 0.7, interactive: false}).addTo(tlMapLayers));
   }
-  if (x.path) L.polyline(decodePoly(x.path), {color: "#D6336C", weight: 3.5, opacity: 0.95, dashArray: "7 6", interactive: false}).addTo(tlMapLayers);
+  if (it.path) L.polyline(decodePoly(it.path), {color: "#D6336C", weight: 3.5, opacity: 0.95, dashArray: "7 6", interactive: false}).addTo(tlMapLayers);
   if (it.type === "trip" && it.walk) L.polyline(decodePoly(it.walk), {color: "#15803D", weight: 5, opacity: 0.9, interactive: false}).addTo(tlMapLayers);
   const lg = card.querySelector(".tlr-legend");
-  if (lg) lg.innerHTML = `${it.type === "tour" ? `<span><i style="background:#0F4C5C"></i>${esc(tDict.tlLegendTour)}</span>` : ""}<span><i class="dash"></i>${esc(tDict.tlLegendDay(tlFmtDate(x.d)))}</span>${it.type === "trip" && it.walk ? `<span><i style="background:#15803D"></i>${esc(tDict.tlLegendWalk)}</span>` : ""}`;
-  const b = Array.isArray(x.box) && x.box.length === 4 ? L.latLngBounds([x.box[0], x.box[1]], [x.box[2], x.box[3]]) : null;
+  if (lg) lg.innerHTML = `${it.type === "tour" ? `<span><i style="background:#0F4C5C"></i>${esc(tDict.tlLegendTour)}</span>` : ""}<span><i class="dash"></i>${esc(tDict.tlLegendDay(tlFmtDate(it.d)))}</span>${it.type === "trip" && it.walk ? `<span><i style="background:#15803D"></i>${esc(tDict.tlLegendWalk)}</span>` : ""}`;
+  const b = Array.isArray(it.box) && it.box.length === 4 ? L.latLngBounds([it.box[0], it.box[1]], [it.box[2], it.box[3]]) : null;
   if (b && b.isValid()) tlMap.fitBounds(b, {padding: [10, 10], animate: false});
 }
 function tlHandleClick(e) {
@@ -9598,19 +9780,6 @@ function tlHandleClick(e) {
   if (!card || !state.tl) return false;
   const it = state.tl.items.find(x => x.k === card.dataset.tlKey);
   if (!it) return true;
-  const pb = e.target.closest("[data-tl-pick]");
-  if (pb) {
-    it.pick = parseInt(pb.dataset.tlPick, 10) || 0;
-    if (it.type === "tour" && (it.status === "yes" || it.status === "auto") && !it.pre) {
-      state.done[it.id] = it.dates[it.pick].d;
-      store.set("done", state.done);
-    }
-    saveTl();
-    card.querySelectorAll("[data-tl-pick]").forEach(b => b.setAttribute("aria-pressed", String(b === pb)));
-    const box = card.querySelector(".tlr-mapbox");
-    if (box && !box.hidden) tlDrawMap(card, it);
-    return true;
-  }
   const ab = e.target.closest("[data-tl-act]");
   if (ab) {
     const a = ab.dataset.tlAct;
@@ -9849,6 +10018,10 @@ window.swHandleBack = function () {
     setMapFocus(null);
     return true;
   }
+  if (state.tab === "karte" && !state.sel && state.mapDone) {
+    setTab("tagebuch");
+    return true;
+  }
   if (state.tab === "karte" && state.mapSheetSnap === "expanded") {
     setMapSheetSnap("half");
     return true;
@@ -9957,7 +10130,7 @@ $("#pills").addEventListener("click", e => {
       state.feasibleTime = `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
       state.filtersOpen = true;
     }
-  } else if (f === "my_tours" || f === "curated") {
+  } else if (f === "my_tours" || f === "curated" || f === "own") {
     state.sourceFilter = f;
   } else if (["pfaelzerwald", "schwarzwald", "odenwald"].includes(f)) {
     state.regionFilter = state.regionFilter === f ? null : f;
@@ -10071,7 +10244,15 @@ $("#mapQ")?.addEventListener("input", e => {
   q.value = e.target.value;
   q.dispatchEvent(new Event("input", {bubbles: true}));
 });
-$("#mapFocusClose")?.addEventListener("click", () => setMapFocus(null));
+$("#mapFocusClose")?.addEventListener("click", () => {
+  if (state.mapFocusId) { setMapFocus(null); return; }
+  if (state.mapDone) {
+    state.mapDone = null;
+    drawOverview();
+    fitCurrent();
+    renderMapSheet();
+  }
+});
 $("#mapFocusOpen")?.addEventListener("click", () => { const id = state.mapFocusId; if (id) openTour(id); });
 $("#mapRegions")?.addEventListener("click", e => {
   const b = e.target.closest(".map-region[data-region]");
