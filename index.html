@@ -3863,6 +3863,7 @@ const I18N = {
     sharedRemove: "Verbindung entfernen",
     sharedListTitle: "Gespeicherte Verbindungen",
     userTourNote: "Eigene Tour aus einer GPX-Datei – die Verbindungen werden live über Transitous berechnet (Internet nötig).",
+    userTourNoteTl: "Eigener Ausflug aus deiner Zeitachse (Weg zu Fuß wie aufgezeichnet) – die Verbindungen werden live über Transitous berechnet (Internet nötig).",
     userTourDelete: "Eigene Tour löschen",
     userTourDeleteConfirm: "Diese eigene Tour wirklich löschen?",
     doneAdd: "Als gemacht markieren",
@@ -4226,6 +4227,7 @@ const I18N = {
     sharedRemove: "Remove connection",
     sharedListTitle: "Saved connections",
     userTourNote: "Own tour from a GPX file – connections are computed live via Transitous (internet needed).",
+    userTourNoteTl: "Own trip from your Timeline (walk as recorded) – connections are computed live via Transitous (internet needed).",
     userTourDelete: "Delete own tour",
     userTourDeleteConfirm: "Really delete this own tour?",
     doneAdd: "Mark as done",
@@ -4452,7 +4454,7 @@ const USER_TOUR_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/s
 (store.get("userTours", []) || []).forEach(t => {
   if (t && t.id && t.source === "user" && !BY_ID[t.id] && t.hike && t.transit) {
     t.plans = {};
-    t.img = USER_TOUR_IMG;
+    t.img = t.photo || USER_TOUR_IMG;
     TOURS.push(t);
     BY_ID[t.id] = t;
   }
@@ -7757,7 +7759,7 @@ function downloadGPX(t) {
 
 /* ---------- Detail View ---------- */
 function creditHTML(t) {
-  if (t.source === "user") return "";   // own tours: placeholder graphic, no photo to credit
+  if (t.source === "user" && !t.photo) return "";   // own tours: placeholder graphic, no photo to credit
   const c = t.imgCredit || {};
   const page = c.page || "https://commons.wikimedia.org/";
   const licUrl = c.licenseUrl || "https://creativecommons.org/licenses/by-sa/4.0/";
@@ -8756,7 +8758,7 @@ function renderDetailInner(t) {
           <div class="chips">${doneChipHTML(t.id)}${metaChips.join("")}</div>
           <p>${esc(sub)}</p>
         </div>
-    ${t.source === "user" ? `<div class="box user-tour-box"><p>${esc(tDict.userTourNote)}</p><button type="button" class="link-btn" data-user-del="${esc(t.id)}">${esc(tDict.userTourDelete)}</button></div>` : ""}
+    ${t.source === "user" ? `<div class="box user-tour-box"><p>${esc(t.fromTimeline ? tDict.userTourNoteTl : tDict.userTourNote)}</p><button type="button" class="link-btn" data-user-del="${esc(t.id)}">${esc(tDict.userTourDelete)}</button></div>` : ""}
 
         ${(sunTxt || tipsTxt) ? `<div class="box">
           ${sunTxt ? `<p style="margin:0 0 6px;font-size:12.5px">☀️ ${esc(sunTxt)}</p>` : ""}
@@ -9276,7 +9278,7 @@ async function ensureLivePlan(t) {
 
 /* own tours persist in localStorage (without plans – those are fetched live) */
 function saveUserTours() {
-  store.set("userTours", TOURS.filter(t => t.source === "user").map(t => Object.assign({}, t, {plans: {}})));
+  store.set("userTours", TOURS.filter(t => t.source === "user").map(t => Object.assign({}, t, {plans: {}, img: undefined})));
 }
 async function importGpxTour(xml, fileName) {
   const tDict = T();
@@ -9517,11 +9519,25 @@ function tlAcceptTrip(it) {
   addDoneDate(t.id, it.d);
   it.status = "yes";
 }
-function tlRefreshTripTour(it) {   // better place names in a newer review file
+function tlImage(it) {
+  return (it && it.imgKey && state.tl?.images && state.tl.images[it.imgKey]) || null;
+}
+function tlRefreshTripTour(it) {   // better place names and photos from a newer review file
   const t = it.tourId && BY_ID[it.tourId];
-  if (!t || !t.fromTimeline || !it.place || t.title?.de === I18N.de.tlTripTitle(it.place)) return;
-  t.title = {de: I18N.de.tlTripTitle(it.place), en: I18N.en.tlTripTitle(it.place)};
-  saveUserTours();
+  if (!t || !t.fromTimeline) return;
+  let changed = false;
+  if (it.place && t.title?.de !== I18N.de.tlTripTitle(it.place)) {
+    t.title = {de: I18N.de.tlTripTitle(it.place), en: I18N.en.tlTripTitle(it.place)};
+    changed = true;
+  }
+  const im = tlImage(it);
+  if (im && t.photo !== im.img) {
+    t.photo = im.img;
+    t.img = im.img;
+    t.imgCredit = im.credit;
+    changed = true;
+  }
+  if (changed) saveUserTours();
 }
 function importTimelineReview(p) {
   if (!p || p.kind !== "sw-timeline-review" || !Array.isArray(p.tours) || !Array.isArray(p.trips)) {
@@ -9530,6 +9546,8 @@ function importTimelineReview(p) {
   }
   const old = new Map(tlNormalizeItems(state.tl?.items || []).map(it => [it.k, it]));
   const used = new Set();
+  // place photos first: accepted trips pick them up below
+  state.tl = Object.assign(state.tl || {items: []}, {images: p.images && typeof p.images === "object" ? p.images : {}});
   const items = [];
   let nAuto = 0;
   for (const x of p.tours) {
@@ -9565,6 +9583,7 @@ function importTimelineReview(p) {
         it.status = "yes";
         it.tourId = tlTripTourId(it);
         addDoneDate(it.tourId, it.d);
+        tlRefreshTripTour(it);
       }
     }
     items.push(it);
@@ -9578,7 +9597,7 @@ function importTimelineReview(p) {
     }
   }
   for (const [k, it] of old) if (!used.has(k) && it.status !== "pending") items.push(it);
-  state.tl = {created: p.created || "", range: Array.isArray(p.range) ? p.range : [], items};
+  state.tl = {created: p.created || "", range: Array.isArray(p.range) ? p.range : [], images: state.tl.images, items};
   saveTl();
   saveDone();
   toast(T().tlImported(nAuto, tlCounts().pending), {ms: 6000});
@@ -9613,7 +9632,9 @@ function userTourFromTimeline(it) {
     durationMin: (walkMin || 60) + 240, plans: {}, importedAt: new Date().toISOString(),
     fromTimeline: {d: it.d, part: it.part || 0}
   };
-  t.img = USER_TOUR_IMG;
+  const im = tlImage(it);
+  if (im) { t.photo = im.img; t.imgCredit = im.credit; }
+  t.img = t.photo || USER_TOUR_IMG;
   return t;
 }
 function tlDecide(it, act) {
@@ -9660,7 +9681,7 @@ function tlCardHTML(it) {
   const title = isTour ? tourTitle(t) : tDict.tlTripTitle(it.place);
   const sub = isTour ? tourSub(t)
     : [(it.modes || []).map(m => TL_MODE_ICO[m] || "").join(""), it.walkKm >= 1 ? tDict.tlWalk(tlKm(it.walkKm)) : "", tDict.tlFar(it.maxKm)].filter(Boolean).join(" · ");
-  const img = isTour ? (t.img || `img/${t.id}.jpg`) : USER_TOUR_IMG;
+  const img = isTour ? (t.img || `img/${t.id}.jpg`) : (tlImage(it)?.img || USER_TOUR_IMG);
   const others = isTour && it.status === "pending" ? doneDates(it.id).filter(d => d !== it.d) : [];
   const notes = [
     it.pre ? tDict.tlPre : "",
