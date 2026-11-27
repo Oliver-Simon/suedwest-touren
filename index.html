@@ -2777,6 +2777,32 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .tlr-legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 .tlr-legend i.dash { background: repeating-linear-gradient(90deg, #D6336C 0 6px, transparent 6px 10px); }
 .tlr-acts { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; flex-wrap: wrap; }
+/* reconstructed day from the Timeline: legs with line, stops, times */
+.rc-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 8px; min-width: 0; }
+.rc-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; line-height: 1; padding: 4px 7px; border-radius: 6px; color: #fff; background: var(--c, #0F4C5C); white-space: nowrap; }
+.rc-chip.place { background: var(--surface-2); color: var(--text); font-weight: 600; border: 1px solid var(--border); }
+.rc-chip.more { background: transparent; color: var(--text-2); padding: 4px 2px; }
+.tlr-more { margin-top: 6px; }
+.tlr-more > summary, .rc-day > summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--accent); padding: 4px 0; list-style: none; }
+.tlr-more > summary::-webkit-details-marker, .rc-day > summary::-webkit-details-marker { display: none; }
+.tlr-more > summary::before, .rc-day > summary::before { content: "▸ "; }
+.tlr-more[open] > summary::before, .rc-day[open] > summary::before { content: "▾ "; }
+.rc-legs { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.rc-legs > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; padding: 5px 0; font-size: 13px; min-width: 0; }
+.rc-legs time { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text-2); font-size: 12.5px; padding-top: 2px; }
+.rc-ride .rc-main { border-left: 4px solid var(--c); padding-left: 9px; min-width: 0; }
+.rc-ride .rc-top { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.rc-ride .badge { font-size: 12px; }
+.rc-alt, .rc-dir, .rc-dur, .rc-q { font-size: 12px; color: var(--text-2); }
+.rc-stops { margin-top: 3px; overflow-wrap: anywhere; }
+.rc-stops b { font-weight: 600; }
+.rc-xfer { color: var(--text-2); font-size: 12px !important; padding: 1px 0 !important; }
+.rc-xfer > span:last-child { padding-left: 13px; }
+.rc-stay .rc-main { min-width: 0; overflow-wrap: anywhere; }
+.rc-foot { margin: 8px 0 0; font-size: 11.5px; color: var(--text-2); }
+.rc-box .rc-day + .rc-day { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
+.jr-lines { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.jr-lines .rc-chip { font-size: 10.5px; padding: 3px 5px; }
 .tlr-acts .act { padding: 8px 12px; font-size: 13px; }
 .tl-foot { margin: 22px 0 8px; color: var(--text-2); font-size: 12.5px; }
 .tl-foot p { margin: 8px 2px 0; }
@@ -3863,7 +3889,7 @@ const I18N = {
     sharedRemove: "Verbindung entfernen",
     sharedListTitle: "Gespeicherte Verbindungen",
     userTourNote: "Eigene Tour aus einer GPX-Datei – die Verbindungen werden live über Transitous berechnet (Internet nötig).",
-    userTourNoteTl: "Eigener Ausflug aus deiner Zeitachse (Weg zu Fuß wie aufgezeichnet) – die Verbindungen werden live über Transitous berechnet (Internet nötig).",
+    userTourNoteTl: "Eigener Ausflug aus deiner Zeitachse: oben „So warst du unterwegs“ zeigt deinen Tag wie aufgezeichnet. Die Verbindungen für heute werden live über Transitous berechnet (Internet nötig).",
     userTourDelete: "Eigene Tour löschen",
     userTourDeleteConfirm: "Diese eigene Tour wirklich löschen?",
     doneAdd: "Als gemacht markieren",
@@ -3916,6 +3942,17 @@ const I18N = {
     tlFar: km => `bis ${km} km weit weg`,
     tlYes: "✓ Gemacht",
     tlYesTrip: "✓ Als Tour speichern",
+    rcTitle: "So warst du unterwegs",
+    rcMore: "Ablauf anzeigen",
+    rcFoot: "Zeiten wie aufgezeichnet; die Linien sind aus dem heutigen Fahrplan abgeleitet – damals kann es leicht anders gewesen sein.",
+    rcXfer: (at, m) => `Umstieg${at ? ` in ${at}` : ""}${m ? ` · ${m}` : ""}`,
+    rcOr: "oder",
+    rcToward: d => `Richtung ${d}`,
+    rcMode: {rb: "Zug", re: "Zug", ice: "Fernzug", sbahn: "S-Bahn", tram: "Straßenbahn", subway: "U-Bahn", bus: "Bus", ferry: "Fähre", car: "Auto", bike: "Fahrrad", other: "Unterwegs"},
+    rcUnknown: "Linie nicht erkannt",
+    rcCarNote: "Zeitachse: Auto – Fahrplan passt aber genau",
+    rcWalk: km => `${km} km zu Fuß`,
+    tlStale: "Passt laut neuer Auswertung nicht zu dieser Tour – siehe Ablauf",
     tlNo: "✗ Nein",
     tlMap: "🗺 Karte",
     tlUndo: "↩ Rückgängig",
@@ -3938,7 +3975,7 @@ const I18N = {
     tlAlsoDone: ds => `Schon gemacht am ${ds} – auch an diesem Tag?`,
     tlPart: (i, n) => `Teil ${i} von ${n} an diesem Tag`,
     tlShowPath: "Deinen Weg aus der Zeitachse zeigen",
-    tlPathShown: ds => `Dein Weg am ${ds} (gestrichelt)`,
+    tlPathShown: ds => `Dein Weg am ${ds} – so warst du unterwegs`,
     pillOwn: n => `🕘 Eigene Touren (${n})`,
     jrMapBtn: "Karte",
     mapDoneTitle: (y, n) => `✓ Gemacht${y ? ` ${y}` : ""} · ${n} ${n === 1 ? "Tour" : "Touren"}`,
@@ -4227,7 +4264,7 @@ const I18N = {
     sharedRemove: "Remove connection",
     sharedListTitle: "Saved connections",
     userTourNote: "Own tour from a GPX file – connections are computed live via Transitous (internet needed).",
-    userTourNoteTl: "Own trip from your Timeline (walk as recorded) – connections are computed live via Transitous (internet needed).",
+    userTourNoteTl: "Own trip from your Timeline: “How you travelled” at the top shows your day as recorded. Connections for today are computed live via Transitous (internet needed).",
     userTourDelete: "Delete own tour",
     userTourDeleteConfirm: "Really delete this own tour?",
     doneAdd: "Mark as done",
@@ -4280,6 +4317,17 @@ const I18N = {
     tlFar: km => `up to ${km} km away`,
     tlYes: "✓ Done",
     tlYesTrip: "✓ Save as tour",
+    rcTitle: "How you travelled",
+    rcMore: "Show the day",
+    rcFoot: "Times as recorded; lines are derived from today's timetable – back then it may have differed slightly.",
+    rcXfer: (at, m) => `Change${at ? ` at ${at}` : ""}${m ? ` · ${m}` : ""}`,
+    rcOr: "or",
+    rcToward: d => `towards ${d}`,
+    rcMode: {rb: "Train", re: "Train", ice: "Long-distance train", sbahn: "S-Bahn", tram: "Tram", subway: "Subway", bus: "Bus", ferry: "Ferry", car: "Car", bike: "Bike", other: "On the move"},
+    rcUnknown: "line not recognised",
+    rcCarNote: "Timeline: car – but the timetable fits exactly",
+    rcWalk: km => `${km} km on foot`,
+    tlStale: "The new analysis says this wasn't this tour – see the day",
     tlNo: "✗ No",
     tlMap: "🗺 Map",
     tlUndo: "↩ Undo",
@@ -4302,7 +4350,7 @@ const I18N = {
     tlAlsoDone: ds => `Already done on ${ds} – this day too?`,
     tlPart: (i, n) => `Part ${i} of ${n} that day`,
     tlShowPath: "Show your route from the Timeline",
-    tlPathShown: ds => `Your route on ${ds} (dashed)`,
+    tlPathShown: ds => `Your route on ${ds} – how you travelled`,
     pillOwn: n => `🕘 Own tours (${n})`,
     jrMapBtn: "Map",
     mapDoneTitle: (y, n) => `✓ Done${y ? ` ${y}` : ""} · ${n} ${n === 1 ? "tour" : "tours"}`,
@@ -5930,7 +5978,15 @@ function drawSingle(t) {
 
   // your own route from the Timeline on the day(s) you did this tour (dashed)
   if (state.showTlPath && state.sel === t.id) {
-    tlPathsFor(t.id).forEach(x => {
+    const days = tlPathsFor(t.id);
+    if (days.some(x => x.legs && x.legs.length)) {
+      // today's plan stays faintly underneath; its line labels would only confuse
+      singleGroup.eachLayer(l => { if (l.setStyle) l.setStyle({opacity: 0.2, fillOpacity: 0.2}); });
+      lineLabelLayers.forEach(x => singleGroup.removeLayer(x.mk));
+      lineLabelLayers = [];
+    }
+    days.forEach(x => {
+      if (x.legs && x.legs.length) { rcDraw(singleGroup, x.legs, t.fromTimeline ? bounds : null); return; }
       const pts = decodePoly(x.path);
       if (pts.length >= 2) singleGroup.addLayer(L.polyline(pts, {color: "#D6336C", weight: 3.5, opacity: 0.95, dashArray: "7 6", interactive: false}));
     });
@@ -8683,6 +8739,7 @@ function renderDetailInner(t) {
 
     <div class="dt-pager" id="dtPager">
       <section class="dt-page" id="dtPage-tag" data-page="tag" role="tabpanel">
+        ${rcBoxHTML(t)}
         ${fallback ? `<div class="box"><span class="chip warn">${esc(tDict.unroutableNotice(reason))}</span></div>` : ""}
         ${kpiHtml}
         <div class="box day-flow-box">
@@ -9389,6 +9446,7 @@ function jrEntryHTML(x) {
       <div class="jr-body">
         <div class="jr-title">${esc(tourTitle(t))}</div>
         <div class="jr-meta">${esc(meta)}${doneDates(t.id).length > 1 ? ` <span class="jr-tag">↻ ${doneDates(t.id).length}×</span>` : ""}${t.fromTimeline ? ` <span class="jr-tag">🕘 ${esc(tDict.jrFromTl)}</span>` : ""}</div>
+        ${x.d && tlLegsFor(t.id, x.d).length ? rcChipsHTML(tlLegsFor(t.id, x.d), 7).replace('class="rc-chips"', 'class="rc-chips jr-lines"') : ""}
       </div>
     </div>
   </li>`;
@@ -9505,8 +9563,7 @@ function tlTripTourId(it) {
   return `user-tl-${it.d}${it.part ? `-${it.part}` : ""}`;
 }
 function tlPathsFor(id) {
-  return (state.tl?.items || []).filter(it => (it.status === "yes" || it.status === "auto") && it.path
-    && ((it.type === "tour" && it.id === id) || (it.type === "trip" && it.tourId === id))).map(it => ({d: it.d, path: it.path}));
+  return tlDaysFor(id).filter(x => x.path || (x.legs && x.legs.length));
 }
 function tlAcceptTrip(it) {
   let t = it.tourId && BY_ID[it.tourId];
@@ -9537,6 +9594,18 @@ function tlRefreshTripTour(it) {   // better place names and photos from a newer
     t.imgCredit = im.credit;
     changed = true;
   }
+  if (Array.isArray(it.legs) && it.legs.length && JSON.stringify(t.recon?.legs || []) !== JSON.stringify(it.legs)) {
+    t.recon = {d: it.d, legs: it.legs, path: it.path || t.recon?.path || ""};
+    // the stations you really arrived at / left from (today's live plan starts there)
+    const stop = (x, fb) => x && x.name ? {name: x.name, lat: Number(x.lat), lon: Number(x.lon)} : fb;
+    if (t.transit) {
+      t.transit.startStop = stop(it.from, t.transit.startStop);
+      t.transit.endStop = stop(it.to, t.transit.endStop);
+      t.places = [t.transit.startStop?.name, t.transit.endStop?.name].filter(Boolean);
+    }
+    t.plans = {};
+    changed = true;
+  }
   if (changed) saveUserTours();
 }
 function importTimelineReview(p) {
@@ -9546,8 +9615,9 @@ function importTimelineReview(p) {
   }
   const old = new Map(tlNormalizeItems(state.tl?.items || []).map(it => [it.k, it]));
   const used = new Set();
+  const days = p.days && typeof p.days === "object" ? p.days : {};
   // place photos first: accepted trips pick them up below
-  state.tl = Object.assign(state.tl || {items: []}, {images: p.images && typeof p.images === "object" ? p.images : {}});
+  state.tl = Object.assign(state.tl || {items: []}, {images: p.images && typeof p.images === "object" ? p.images : {}, days});
   const items = [];
   let nAuto = 0;
   for (const x of p.tours) {
@@ -9557,6 +9627,7 @@ function importTimelineReview(p) {
       const k = `tour:${x.id}:${dd.d}`;
       const prev = old.get(k);
       const it = {k, type: "tour", id: x.id, d: dd.d, cov: dd.cov, walkKm: dd.walkKm, path: dd.path, box: dd.box,
+        legs: Array.isArray(dd.legs) ? dd.legs : [],
         conf: i === 0 ? x.conf : "likely", often: x.often, shared: i === 0 && x.shared, mode: x.mode, status: "pending"};
       if (prev) { used.add(k); it.status = prev.status; it.pre = prev.pre; }
       else if (doneDates(x.id).includes(dd.d)) { it.status = "yes"; it.pre = true; }     // already marked by hand
@@ -9564,6 +9635,9 @@ function importTimelineReview(p) {
       items.push(it);
     });
   }
+  const newKeys = new Set(p.trips.filter(x => x && x.key).map(x => x.key));
+  // a day that is now cut differently (one trip ↔ several places): its earlier decision carries over
+  const oldTripsOn = d => [...old.values()].filter(o => o.type === "trip" && o.d === d && !newKeys.has(o.k));
   for (const x of p.trips) {
     if (!x || !x.key || !x.d) continue;
     const prev = old.get(x.key);
@@ -9574,11 +9648,11 @@ function importTimelineReview(p) {
       it.tourId = prev.tourId || "";
       tlRefreshTripTour(it);
     } else {
-      const merged = x.part ? old.get(`tl-${x.d}`) : null;     // this day used to be one combined trip
-      if (merged) {
-        used.add(merged.k);
-        if (merged.status === "no") it.status = "no";
-        else if (merged.status === "yes") tlAcceptTrip(it);
+      const before = oldTripsOn(x.d);
+      if (before.length) {
+        before.forEach(o => used.add(o.k));
+        if (before.some(o => o.status === "yes")) tlAcceptTrip(it);
+        else if (before.every(o => o.status === "no")) it.status = "no";
       } else if (BY_ID[tlTripTourId(it)]) {
         it.status = "yes";
         it.tourId = tlTripTourId(it);
@@ -9588,7 +9662,7 @@ function importTimelineReview(p) {
     }
     items.push(it);
   }
-  // combined day trips that are now split into parts: their old own tour goes away
+  // earlier trips replaced by a differently cut day: their own tour goes away
   for (const k of used) {
     const o = old.get(k);
     if (o && o.type === "trip" && o.tourId && !items.some(x => x.tourId === o.tourId)) {
@@ -9596,8 +9670,24 @@ function importTimelineReview(p) {
       if (BY_ID[o.tourId]?.fromTimeline) deleteUserTour(o.tourId);
     }
   }
-  for (const [k, it] of old) if (!used.has(k) && it.status !== "pending") items.push(it);
-  state.tl = {created: p.created || "", range: Array.isArray(p.range) ? p.range : [], images: state.tl.images, items};
+  // what the new analysis no longer suggests
+  let nDropped = 0;
+  for (const [k, it] of old) {
+    if (used.has(k)) continue;
+    if (it.type === "tour") {
+      if (it.status === "auto") { removeDoneDate(it.id, it.d); nDropped++; continue; }   // only ever my guess: gone
+      if (it.status === "yes") {                                                       // your decision stays, with a hint
+        items.push(Object.assign(it, {stale: !it.pre, legs: days[it.d] || it.legs || []}));
+      }
+      continue;
+    }
+    if (it.status === "yes") {                 // an accepted trip keeps its own tour; it now gets the reconstructed day
+      Object.assign(it, {legs: days[it.d] || it.legs || []});
+      tlRefreshTripTour(it);
+      items.push(it);
+    }
+  }
+  state.tl = {created: p.created || "", range: Array.isArray(p.range) ? p.range : [], images: state.tl.images, days, items};
   saveTl();
   saveDone();
   toast(T().tlImported(nAuto, tlCounts().pending), {ms: 6000});
@@ -9605,6 +9695,7 @@ function importTimelineReview(p) {
   renderList();
   if (state.tab === "gemerkt" && !state.sel) renderSavedView();
   if (state.tab === "tagebuch" && !state.sel) renderJournalView();
+  if (nDropped) console.info(`timeline review: ${nDropped} automatic matches withdrawn`);
   return true;
 }
 function userTourFromTimeline(it) {
@@ -9630,7 +9721,8 @@ function userTourFromTimeline(it) {
         startCoord: walk[0], endCoord: walk[walk.length - 1]}
       : {hasGpx: false, distKm: 0, elevGainM: 0, elevLossM: 0, walkMin: 0, poly5: "", elevProfile: [], startCoord: null, endCoord: null},
     durationMin: (walkMin || 60) + 240, plans: {}, importedAt: new Date().toISOString(),
-    fromTimeline: {d: it.d, part: it.part || 0}
+    fromTimeline: {d: it.d, part: it.part || 0},
+    recon: {d: it.d, legs: Array.isArray(it.legs) ? it.legs : [], path: it.path || ""}
   };
   const im = tlImage(it);
   if (im) { t.photo = im.img; t.imgCredit = im.credit; }
@@ -9671,7 +9763,107 @@ function closeTlReview() {
   renderSavedView();
   window.scrollTo({top: 0, behavior: "instant"});
 }
-const TL_MODE_ICO = {IN_TRAIN: "🚆", IN_BUS: "🚌", IN_TRAM: "🚋", IN_SUBWAY: "🚇", IN_FERRY: "⛴️"};
+const TL_MODE_ICO = {IN_TRAIN: "🚆", IN_BUS: "🚌", IN_TRAM: "🚋", IN_SUBWAY: "🚇", IN_FERRY: "⛴️",
+  rb: "🚆", re: "🚆", ice: "🚄", sbahn: "🚆", tram: "🚋", subway: "🚇", bus: "🚌", ferry: "⛴️", car: "🚗", bike: "🚲"};
+/* ---------- the reconstructed day (legs from the Timeline, lines matched to the timetable) ---------- */
+const RC_COL = {rb: MODE_COLORS.rb, re: MODE_COLORS.re, ice: "#be123c", sbahn: MODE_COLORS.sbahn, tram: MODE_COLORS.tram, subway: "#1d4ed8",
+  bus: MODE_COLORS.bus, ferry: MODE_COLORS.ferry, car: "#475569", bike: "#65a30d", walk: "#15803D", other: "#64748b"};
+const rcCol = m => RC_COL[m] || "#64748b";
+const rcIsRide = lg => lg && lg.m !== "stay" && lg.m !== "walk";
+function rcMin(a, b) {
+  const p = x => { const [h, m] = String(x || "").split(":").map(Number); return h * 60 + m; };
+  if (!a || !b) return 0;
+  let d = p(b) - p(a);
+  if (d < 0) d += 1440;
+  return d;
+}
+function rcLabel(lg) {
+  const tDict = T();
+  return lg.line || tDict.rcMode[lg.m] || tDict.rcMode.other;
+}
+/* compact: 🚗 · RB 68 · RB 63 · 📍 Worms · Bus 610 … */
+function rcChipsHTML(legs, max) {
+  const out = [];
+  (legs || []).forEach(lg => {
+    if (rcIsRide(lg)) out.push(`<span class="rc-chip" style="--c:${rcCol(lg.m)}">${TL_MODE_ICO[lg.m] || ""}${lg.m === "car" || lg.m === "bike" ? "" : ` ${esc(lg.line || T().rcMode[lg.m] || "")}`}</span>`);
+    else if (lg.m === "stay" && !lg.xfer && lg.at) out.push(`<span class="rc-chip place">📍 ${esc(lg.at)}</span>`);
+  });
+  // drop a car leg / place repeated right after itself
+  const dedup = out.filter((x, i) => x !== out[i - 1]);
+  const n = max || 14;
+  return dedup.length ? `<div class="rc-chips">${dedup.slice(0, n).join("")}${dedup.length > n ? `<span class="rc-chip more">+${dedup.length - n}</span>` : ""}</div>` : "";
+}
+function rcLegsHTML(legs) {
+  const tDict = T();
+  const rows = (legs || []).map(lg => {
+    if (rcIsRide(lg)) {
+      const col = rcCol(lg.m);
+      const dur = rcMin(lg.t0, lg.t1);
+      const top = [`<span class="badge mode-badge" style="background-color:${col};color:#ffffff">${TL_MODE_ICO[lg.m] || "•"} ${esc(rcLabel(lg))}</span>`];
+      if (lg.alt && lg.alt.length) top.push(`<span class="rc-alt">${esc(tDict.rcOr)} ${esc(lg.alt.join(", "))}</span>`);
+      if (lg.dir && lg.line) top.push(`<span class="rc-dir">${esc(tDict.rcToward(lg.dir))}</span>`);
+      if (dur) top.push(`<span class="rc-dur">${esc(fmtDur(dur))}${lg.m === "car" || !lg.line ? ` · ${esc(tlKm(lg.km))} km` : ""}</span>`);
+      const notes = [!lg.line && lg.m !== "car" && lg.m !== "bike" ? tDict.rcUnknown : "", lg.note === "car?" ? tDict.rcCarNote : ""].filter(Boolean);
+      return `<li class="rc-ride" style="--c:${col}"><time>${esc(lg.t0 || "")}</time><div class="rc-main">
+        <div class="rc-top">${top.join("")}</div>
+        <div class="rc-stops"><b>${esc(lg.from || "")}</b> → <b>${esc(lg.to || "")}</b> <span class="rc-dur">(${esc(lg.t1 || "")})</span></div>
+        ${notes.length ? `<div class="rc-q">${notes.map(esc).join(" · ")}</div>` : ""}</div></li>`;
+    }
+    if (lg.m === "stay") {
+      const dur = rcMin(lg.t0, lg.t1);
+      if (lg.xfer) return `<li class="rc-xfer"><span></span><span>↺ ${esc(tDict.rcXfer(lg.at, dur ? fmtDur(dur) : ""))}</span></li>`;
+      return `<li class="rc-stay"><time>${esc(lg.t0 || "")}</time><div class="rc-main">📍 <b>${esc(lg.at || "")}</b>${dur ? ` · ${esc(fmtDur(dur))}` : ""}${lg.walkKm >= 0.5 ? ` · 🥾 ${esc(tDict.rcWalk(tlKm(lg.walkKm)))}` : ""}</div></li>`;
+    }
+    return "";
+  }).join("");
+  return rows ? `<ol class="rc-legs">${rows}</ol><p class="rc-foot">${esc(tDict.rcFoot)}</p>` : "";
+}
+/* every recorded day of a tour: own Timeline tours carry their day, catalog tours get it from the review */
+function tlDaysFor(id) {
+  const t = BY_ID[id];
+  const out = [];
+  const seen = new Set();
+  if (t && t.recon && t.recon.d) { out.push({d: t.recon.d, legs: t.recon.legs || [], path: t.recon.path || ""}); seen.add(t.recon.d); }
+  for (const it of state.tl?.items || []) {
+    if (!(it.status === "yes" || it.status === "auto")) continue;
+    if (!((it.type === "tour" && it.id === id) || (it.type === "trip" && it.tourId === id))) continue;
+    if (seen.has(it.d)) {
+      const o = out.find(x => x.d === it.d);
+      if (o && !o.path) o.path = it.path || "";
+      continue;
+    }
+    seen.add(it.d);
+    out.push({d: it.d, legs: it.legs || state.tl?.days?.[it.d] || [], path: it.path || ""});
+  }
+  return out.sort((a, b) => b.d.localeCompare(a.d));
+}
+function tlLegsFor(id, d) {
+  const x = tlDaysFor(id).find(y => y.d === d);
+  return x ? x.legs : [];
+}
+function rcBoxHTML(t) {
+  const tDict = T();
+  const days = tlDaysFor(t.id).filter(x => x.legs && x.legs.length);
+  if (!days.length) return "";
+  const one = x => `${rcChipsHTML(x.legs, 10)}${rcLegsHTML(x.legs)}`;
+  return `<div class="box rc-box">
+    <div class="box-head"><h4>🕘 ${esc(tDict.rcTitle)}</h4></div>
+    ${days.map((x, i) => `<details class="rc-day"${i === 0 ? " open" : ""}><summary>${esc(tlFmtDate(x.d, true))}</summary>${one(x)}</details>`).join("")}
+  </div>`;
+}
+/* draw the reconstructed legs on a map layer: each leg in its colour, walks green, car dashed grey */
+function rcDraw(group, legs, bounds) {
+  (legs || []).forEach(lg => {
+    const enc = rcIsRide(lg) ? lg.p : lg.walk;
+    if (!enc) return;
+    const pts = decodePoly(enc);
+    if (pts.length < 2) return;
+    const car = lg.m === "car";
+    const col = rcIsRide(lg) ? rcCol(lg.m) : RC_COL.walk;
+    group.addLayer(L.polyline(pts, {color: col, weight: rcIsRide(lg) ? 4.5 : 4, opacity: 0.95, dashArray: car ? "6 7" : null, interactive: false}));
+    if (bounds) bounds.extend(L.latLngBounds(pts));
+  });
+}
 function tlCardHTML(it) {
   const tDict = T();
   const isTour = it.type === "tour";
@@ -9680,7 +9872,7 @@ function tlCardHTML(it) {
   const badge = {auto: tDict.tlAuto, sure: tDict.tlSure, likely: tDict.tlLikely, trip: tDict.tlTripBadge}[conf];
   const title = isTour ? tourTitle(t) : tDict.tlTripTitle(it.place);
   const sub = isTour ? tourSub(t)
-    : [(it.modes || []).map(m => TL_MODE_ICO[m] || "").join(""), it.walkKm >= 1 ? tDict.tlWalk(tlKm(it.walkKm)) : "", tDict.tlFar(it.maxKm)].filter(Boolean).join(" · ");
+    : [[...new Set((it.modes || []).map(m => TL_MODE_ICO[m] || ""))].join(""), it.walkKm >= 1 ? tDict.tlWalk(tlKm(it.walkKm)) : "", tDict.tlFar(it.maxKm)].filter(Boolean).join(" · ");
   const img = isTour ? (t.img || `img/${t.id}.jpg`) : (tlImage(it)?.img || USER_TOUR_IMG);
   const others = isTour && it.status === "pending" ? doneDates(it.id).filter(d => d !== it.d) : [];
   const notes = [
@@ -9688,9 +9880,11 @@ function tlCardHTML(it) {
     others.length ? tDict.tlAlsoDone(others.map(d => tlFmtDate(d)).join(", ")) : "",
     it.often ? tDict.tlOften : "",
     it.shared ? tDict.tlShared : "",
+    it.stale ? tDict.tlStale : "",
     !isTour && it.parts > 1 ? tDict.tlPart(it.part, it.parts) : ""
   ].filter(Boolean);
-  const chip = `<span class="tlr-date">${esc(tlFmtDate(it.d, true))}${it.walkKm >= 0.5 ? ` · 🥾 ${esc(tlKm(it.walkKm))} km` : ""}</span>`;
+  const legs = it.legs || state.tl?.days?.[it.d] || [];
+  const chip = `<span class="tlr-date">${esc(tlFmtDate(it.d, true))}${it.t0 && it.t1 ? ` · ${esc(it.t0)}–${esc(it.t1)}` : ""}${it.walkKm >= 0.5 ? ` · 🥾 ${esc(tlKm(it.walkKm))} km` : ""}</span>`;
   const btn = (a, lbl, cls) => `<button type="button" class="act${cls ? " " + cls : ""}" data-tl-act="${a}">${esc(lbl)}</button>`;
   const acts = it.status === "pending"
     ? btn("map", tDict.tlMap) + btn("no", tDict.tlNo) + btn("yes", isTour ? tDict.tlYes : tDict.tlYesTrip, "primary")
@@ -9705,6 +9899,7 @@ function tlCardHTML(it) {
     </div>
     ${notes.length ? `<div class="tlr-note">${notes.map(esc).join(" · ")}</div>` : ""}
     <div class="tlr-dates">${chip}</div>
+    ${legs.length ? `${rcChipsHTML(legs)}<details class="tlr-more"><summary>${esc(tDict.rcMore)}</summary>${rcLegsHTML(legs)}</details>` : ""}
     <div class="tlr-mapbox" hidden><div class="tlr-legend"></div></div>
     <div class="tlr-acts">${acts}</div>
   </article>`;
@@ -9770,11 +9965,17 @@ function tlDrawMap(card, it) {
     [...fwd, ...(mid && mid.segs ? mid.segs : []), ...rev].forEach(s => { const c = getSegmentCoords(s); if (c.length >= 2) lines.push(c); });
     lines.forEach(c => L.polyline(c, {color: "#0F4C5C", weight: 5, opacity: 0.7, interactive: false}).addTo(tlMapLayers));
   }
-  if (it.path) L.polyline(decodePoly(it.path), {color: "#D6336C", weight: 3.5, opacity: 0.95, dashArray: "7 6", interactive: false}).addTo(tlMapLayers);
-  if (it.type === "trip" && it.walk) L.polyline(decodePoly(it.walk), {color: "#15803D", weight: 5, opacity: 0.9, interactive: false}).addTo(tlMapLayers);
+  const legs = it.legs || state.tl?.days?.[it.d] || [];
+  if (it.path) L.polyline(decodePoly(it.path), {color: "#D6336C", weight: legs.length ? 2.5 : 3.5, opacity: legs.length ? 0.55 : 0.95, dashArray: "7 6", interactive: false}).addTo(tlMapLayers);
+  const lb = L.latLngBounds([]);
+  if (legs.length) rcDraw(tlMapLayers, legs, lb);
+  else if (it.type === "trip" && it.walk) L.polyline(decodePoly(it.walk), {color: "#15803D", weight: 5, opacity: 0.9, interactive: false}).addTo(tlMapLayers);
   const lg = card.querySelector(".tlr-legend");
-  if (lg) lg.innerHTML = `${it.type === "tour" ? `<span><i style="background:#0F4C5C"></i>${esc(tDict.tlLegendTour)}</span>` : ""}<span><i class="dash"></i>${esc(tDict.tlLegendDay(tlFmtDate(it.d)))}</span>${it.type === "trip" && it.walk ? `<span><i style="background:#15803D"></i>${esc(tDict.tlLegendWalk)}</span>` : ""}`;
-  const b = Array.isArray(it.box) && it.box.length === 4 ? L.latLngBounds([it.box[0], it.box[1]], [it.box[2], it.box[3]]) : null;
+  const modes = [...new Set(legs.filter(rcIsRide).map(x => x.m))];
+  const walkSeen = legs.some(x => x.m === "stay" && x.walk) || (!legs.length && it.type === "trip" && it.walk);
+  if (lg) lg.innerHTML = `${it.type === "tour" ? `<span><i style="background:#0F4C5C"></i>${esc(tDict.tlLegendTour)}</span>` : ""}${modes.map(m => `<span><i style="background:${rcCol(m)}"></i>${esc(tDict.rcMode[m] || m)}</span>`).join("")}${walkSeen ? `<span><i style="background:#15803D"></i>${esc(tDict.tlLegendWalk)}</span>` : ""}<span><i class="dash"></i>${esc(tDict.tlLegendDay(tlFmtDate(it.d)))}</span>`;
+  // the whole day when it was reconstructed (which lines, where you changed), else the place itself
+  const b = lb.isValid() ? lb : (Array.isArray(it.box) && it.box.length === 4 ? L.latLngBounds([it.box[0], it.box[1]], [it.box[2], it.box[3]]) : null);
   if (b && b.isValid()) tlMap.fitBounds(b, {padding: [10, 10], animate: false});
 }
 function tlHandleClick(e) {
@@ -9928,6 +10129,7 @@ function openTour(id, opts) {
   if (state.sel !== id) {
     state.detailPage = "tag";
     state.dtTourId = null;
+    state.showTlPath = Boolean(t.fromTimeline && tlPathsFor(id).length);
   }
   state.mapLegFilter = "all";
   document.querySelectorAll(".leg-toggle button[data-leg]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.leg === "all")));
