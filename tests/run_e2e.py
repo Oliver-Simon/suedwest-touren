@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified progressive E2E test runner for Südwest-Touren (Tiers 1-4, 289 tests)."""
+"""Unified progressive E2E test runner for Südwest-Touren (Tiers 1-4, 293 tests)."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ TIER_MODULES = {
 }
 
 EXPECTED_COUNTS = {1: 125, 2: 125, 3: 26, 4: 17}
+EXPECTED_TOTAL = sum(EXPECTED_COUNTS.values())
 
 FORBIDDEN_IMPORT_ROOTS = {"scripts", "planner", "planer", "build_pwa", "make_icons"}
 FORBIDDEN_JS_SYMBOLS = (
@@ -551,7 +552,7 @@ def run_self_check() -> int:
         return 1
     print("   OK (0 opaque-box violations)")
 
-    print("3. Verifying test discovery counts (expect 125 + 125 + 26 + 13 = 289) ...")
+    print(f"3. Verifying test discovery counts (expect {' + '.join(str(EXPECTED_COUNTS[t]) for t in (1, 2, 3, 4))} = {EXPECTED_TOTAL}) ...")
     suites = discover_tiers([1, 2, 3, 4])
     total = 0
     for t in (1, 2, 3, 4):
@@ -561,10 +562,10 @@ def run_self_check() -> int:
             print(f"   ERROR: Tier {t} count mismatch!")
             return 1
         total += cnt
-    if total != 289:
-        print(f"   ERROR: Total count {total} != 289")
+    if total != EXPECTED_TOTAL:
+        print(f"   ERROR: Total count {total} != {EXPECTED_TOTAL}")
         return 1
-    print("   OK (289 tests verified)")
+    print(f"   OK ({EXPECTED_TOTAL} tests verified)")
 
     print("4. Running isolated synthetic temp-dir smoke verification ...")
     old_root = os.environ.get("SUEDWEST_ROOT")
@@ -626,7 +627,7 @@ def cmd_list(tiers: list[int]) -> int:
             print(f"  - {tc.id()}")
         total += len(tests)
     print(f"TOTAL: {total} tests")
-    return 0 if (tiers != [1, 2, 3, 4] or total == 289) else 1
+    return 0 if (tiers != [1, 2, 3, 4] or total == EXPECTED_TOTAL) else 1
 
 
 def main() -> int:
