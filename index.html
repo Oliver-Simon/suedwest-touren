@@ -3877,7 +3877,7 @@ const I18N = {
     jrNoDateNote: n => `+ ${n} ohne Datum – unter „Alle“`,
     jrReview: y => `Jahresrückblick ${y}`,
     jrReviewAll: "Alle Jahre im Rückblick",
-    jrReviewSub: (n, d) => `${n} ${n === 1 ? "Tour" : "Touren"} an ${d} ${d === 1 ? "Tag" : "Tagen"}`,
+    jrReviewSub: (n, d, u) => `${n} ${n === 1 ? "Tour" : "Touren"} an ${d} ${d === 1 ? "Tag" : "Tagen"}${u ? ` · + ${u} ohne Datum` : ""}`,
     jrRvDays: "Ausflugs\u00ADtage",
     jrRvTransit: "km Bus & Bahn",
     jrRvCar: "km Auto",
@@ -4281,7 +4281,7 @@ const I18N = {
     jrNoDateNote: n => `+ ${n} without a date – under “All”`,
     jrReview: y => `${y} in review`,
     jrReviewAll: "All years in review",
-    jrReviewSub: (n, d) => `${n} ${n === 1 ? "tour" : "tours"} on ${d} ${d === 1 ? "day" : "days"}`,
+    jrReviewSub: (n, d, u) => `${n} ${n === 1 ? "tour" : "tours"} on ${d} ${d === 1 ? "day" : "days"}${u ? ` · + ${u} without a date` : ""}`,
     jrRvDays: "days out",
     jrRvTransit: "km bus & train",
     jrRvCar: "km by car",
@@ -9635,7 +9635,7 @@ const JR_GROUP_COL = {train: "rb", tram: "tram", bus: "bus", ferry: "ferry", car
 function jrYearStats(list) {
   const dated = list.filter(x => x.d);
   const base = getBaseInfo(state.base);
-  const st = {tours: list.length, days: new Set(dated.map(x => x.d)).size, km: Object.create(null), lines: Object.create(null), months: Array(12).fill(0), years: Object.create(null),
+  const st = {tours: dated.length, undated: list.length - dated.length, days: new Set(dated.map(x => x.d)).size, km: Object.create(null), lines: Object.create(null), months: Array(12).fill(0), years: Object.create(null),
     legDays: 0, longest: null, farthest: null, first: null, last: null, regions: Object.create(null), weekdays: Array(7).fill(0), firstTime: 0};
   const byDay = new Map();
   for (const x of dated) {
@@ -9769,7 +9769,7 @@ function jrReviewHTML(list, yr) {
   const note = `<p class="jr-rv-note">${esc(st.legDays ? tDict.jrRvNote(st.legDays, st.days) : tDict.jrRvNoLegs)}</p>`;
   const title = yr === "all" ? tDict.jrReviewAll : tDict.jrReview(yr);
   return `<details class="jr-review" id="jrReview"${state.jrReviewOpen ? " open" : ""}>
-    <summary><span aria-hidden="true">📊</span><span>${esc(title)}<br><small>${esc(tDict.jrReviewSub(st.tours, st.days))}</small></span></summary>
+    <summary><span aria-hidden="true">📊</span><span>${esc(title)}<br><small>${esc(tDict.jrReviewSub(st.tours, st.days, st.undated))}</small></span></summary>
     <div class="jr-rv">${tiles}${modes}${lines}${cols}${highlights}${note}</div>
   </details>`;
 }
