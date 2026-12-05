@@ -8950,12 +8950,40 @@ function jrCalendarHTML(year, list) {
   }
   return `<div class="jr-cal">${html}</div>`;
 }
-function jrEntryHTML(x) {
+function buildJournalIndex(entries) {
+  const legsMap = new Map();
+  for (const x of entries) {
+    const t = x.t;
+    if (t && t.recon && t.recon.d) {
+      const k = `${t.id}|${t.recon.d}`;
+      if (!legsMap.has(k)) legsMap.set(k, t.recon.legs || []);
+    }
+  }
+  const tlDays = state.tl?.days;
+  for (const it of state.tl?.items || []) {
+    if (!(it.status === "yes" || it.status === "auto") || !it.d) continue;
+    const tid = it.type === "tour" ? it.id : (it.type === "trip" ? it.tourId : "");
+    if (!tid) continue;
+    const k = `${tid}|${it.d}`;
+    if (!legsMap.has(k)) legsMap.set(k, it.legs || (tlDays ? ownVal(tlDays, it.d) : null) || []);
+  }
+  const doneMap = new Map();
+  for (const x of entries) {
+    if (!doneMap.has(x.t.id)) doneMap.set(x.t.id, doneDates(x.t.id));
+  }
+  return {
+    legsFor: (id, d) => (d && legsMap.get(`${id}|${d}`)) || [],
+    doneFor: id => doneMap.get(id) || []
+  };
+}
+function jrEntryHTML(x, idx) {
   const tDict = T();
   const t = x.t;
   const h = t.hike || {};
   const loc = state.lang === "en" ? "en-GB" : "de-DE";
   const dt = parseIsoDate(x.d);
+  const dd = idx ? idx.doneFor(t.id) : doneDates(t.id);
+  const legs = x.d ? (idx ? idx.legsFor(t.id, x.d) : tlLegsFor(t.id, x.d)) : [];
   const meta = [
     h.distKm ? `🥾 ${tlKm(h.distKm)} km` : "",
     h.elevGainM ? `↗ ${Math.round(h.elevGainM)} hm` : "",
@@ -8967,8 +8995,8 @@ function jrEntryHTML(x) {
       <img class="jr-img" src="${esc(t.img || `img/${t.id}.jpg`)}" alt="" loading="lazy" decoding="async" width="64" height="56">
       <div class="jr-body">
         <div class="jr-title">${esc(tourTitle(t))}</div>
-        <div class="jr-meta">${esc(meta)}${doneDates(t.id).length > 1 ? ` <span class="jr-tag">↻ ${doneDates(t.id).length}×</span>` : ""}${t.fromTimeline ? ` <span class="jr-tag">🕘 ${esc(tDict.jrFromTl)}</span>` : ""}</div>
-        ${x.d && tlLegsFor(t.id, x.d).length ? rcChipsHTML(tlLegsFor(t.id, x.d), 7).replace('class="rc-chips"', 'class="rc-chips jr-lines"') : ""}
+        <div class="jr-meta">${esc(meta)}${dd.length > 1 ? ` <span class="jr-tag">↻ ${dd.length}×</span>` : ""}${t.fromTimeline ? ` <span class="jr-tag">🕘 ${esc(tDict.jrFromTl)}</span>` : ""}</div>
+        ${legs.length ? rcChipsHTML(legs, 7).replace('class="rc-chips"', 'class="rc-chips jr-lines"') : ""}
       </div>
     </div>
   </li>`;
@@ -8977,8 +9005,10 @@ function jrEntryHTML(x) {
 const ownVal = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
 const JR_MODE_GROUP = {rb: "train", re: "train", ice: "train", sbahn: "train", tram: "tram", subway: "tram", bus: "bus", ferry: "ferry", car: "car", bike: "bike"};
 const JR_GROUP_COL = {train: "rb", tram: "tram", bus: "bus", ferry: "ferry", car: "car", bike: "bike", walk: "walk"};
-function jrYearStats(list) {
+function jrYearStats(list, idx) {
   const dated = list.filter(x => parseIsoDate(x.d) !== null);
+  const legsFor = idx ? idx.legsFor : tlLegsFor;
+  const doneFor = idx ? idx.doneFor : doneDates;
   const base = getBaseInfo(state.base);
   const homePt = (HOME && HOME.lat != null && HOME.lon != null && Number.isFinite(Number(HOME.lat)) && Number.isFinite(Number(HOME.lon)))
     ? [Number(HOME.lat), Number(HOME.lon)] : [Number(base.lat), Number(base.lon)];
@@ -9008,7 +9038,7 @@ function jrYearStats(list) {
   };
   for (const [d, dayEntries] of byDay) {
     const items = dayEntries.map(x => {
-      const legs = tlLegsFor(x.t.id, d);
+      const legs = legsFor(x.t.id, d);
       return {x, legs, legWalk: legs.length ? legWalkKm(legs) : 0};
     });
     const parts = new Set(items.filter(i => i.x.t.fromTimeline).map(i => i.x.t.fromTimeline.part || 0));
@@ -9073,15 +9103,16 @@ function jrYearStats(list) {
       if (away > 0 && (!st.farthest || away > st.farthest.km)) st.farthest = {x, km: away};
       if (!st.first || x.d < st.first.d) st.first = x;
       if (!st.last || x.d > st.last.d) st.last = x;
-      if (doneDates(t.id).slice(-1)[0] === x.d) st.firstTime++;      // the oldest date of this tour is this one
+      const dd = doneFor(t.id);
+      if (dd.length && dd[dd.length - 1] === x.d) st.firstTime++;      // the oldest date of this tour is this one
     }
   }
   st.legDays = legDays.size;
   return st;
 }
-function jrReviewHTML(list, yr) {
+function jrReviewHTML(list, yr, idx) {
   const tDict = T();
-  const st = jrYearStats(list);
+  const st = jrYearStats(list, idx);
   if (!st.days) return "";
   const loc = state.lang === "en" ? "en-GB" : "de-DE";
   const n0 = v => Math.round(v).toLocaleString(loc);
@@ -9168,7 +9199,8 @@ function renderJournalView() {
   }
   if (yr === "all" && undated.length && !groups.some(g => g.key === "")) groups.push({key: "", items: undated});
   const monthLbl = key => key ? new Date(`${key}-15T12:00:00`).toLocaleDateString(loc, {month: "long", year: "numeric"}) : tDict.jrNoDate;
-  const tl = groups.map(g => `<section class="jr-group"><h2 class="jr-mhead">${esc(monthLbl(g.key))} <span class="chip">${g.items.length}</span></h2><ol class="jr-tl">${g.items.map(jrEntryHTML).join("")}</ol></section>`).join("");
+  const idx = buildJournalIndex(list);
+  const tl = groups.map(g => `<section class="jr-group"><h2 class="jr-mhead">${esc(monthLbl(g.key))} <span class="chip">${g.items.length}</span></h2><ol class="jr-tl">${g.items.map(x => jrEntryHTML(x, idx)).join("")}</ol></section>`).join("");
   const chip = (v, l) => `<button type="button" data-jr-year="${v}" aria-pressed="${String(yr) === String(v)}">${esc(l)}</button>`;
   view.innerHTML = `<div class="saved-shell jr-shell">
     <div class="tab-head"><div class="tab-head-text"><span class="tab-kicker">${esc(tDict.jrKicker(all.length))}</span><h1 class="tab-title">${esc(tDict.navTagebuch)}</h1></div>
@@ -9176,7 +9208,7 @@ function renderJournalView() {
     ${tlBox}
     <div class="tl-filters jr-years">${years.map(y => chip(y, String(y))).join("")}${chip("all", tDict.jrAll)}</div>
     ${jrStatsHTML(list)}
-    ${jrReviewHTML(list, yr)}
+    ${jrReviewHTML(list, yr, idx)}
     ${yr === "all" ? "" : jrCalendarHTML(yr, list)}
     ${yr !== "all" && undated.length ? `<p class="jr-note">${esc(tDict.jrNoDateNote(undated.length))}</p>` : ""}
     <div class="jr-timeline">${tl}</div>
