@@ -9637,50 +9637,88 @@ function jrYearStats(list) {
   const base = getBaseInfo(state.base);
   const st = {tours: list.length, days: new Set(dated.map(x => x.d)).size, km: Object.create(null), lines: Object.create(null), months: Array(12).fill(0), years: Object.create(null),
     legDays: 0, longest: null, farthest: null, first: null, last: null, regions: Object.create(null), weekdays: Array(7).fill(0), firstTime: 0};
-  const seenLegs = new Set();
-  const legDays = new Set();
+  const byDay = new Map();
   for (const x of dated) {
-    const t = x.t;
-    const legs = tlLegsFor(t.id, x.d);
-    let walk = 0;
-    if (legs.length) {
-      legDays.add(x.d);
-      walk = legs.reduce((a, lg) => a + (lg.m === "stay" ? Number(lg.walkKm) || 0 : lg.m === "walk" ? Number(lg.km) || 0 : 0), 0);
-      // the same day shown for two tours (a catalog tour and its own trip) counts once
-      const key = x.d + JSON.stringify(legs.map(lg => [lg.m, lg.t0, lg.km]));
-      if (!seenLegs.has(key)) {
-        seenLegs.add(key);
-        for (const lg of legs) {
-          const g = ownVal(JR_MODE_GROUP, lg.m);
-          if (g) st.km[g] = (st.km[g] || 0) + (Number(lg.km) || 0);
-          const line = typeof lg.line === "string" || typeof lg.line === "number" ? String(lg.line).trim() : "";
-          if (line && g && g !== "car" && g !== "bike") {
-            st.lines[line] = st.lines[line] || {n: 0, m: lg.m};
-            st.lines[line].n++;
-          }
+    let arr = byDay.get(x.d);
+    if (!arr) { arr = []; byDay.set(x.d, arr); }
+    arr.push(x);
+  }
+  const legDays = new Set();
+  const legWalkKm = legs => legs.reduce((a, lg) => a + (lg.m === "stay" ? Number(lg.walkKm) || 0 : lg.m === "walk" ? Number(lg.km) || 0 : 0), 0);
+  const legSig = legs => JSON.stringify(legs.map(lg => [lg.m, lg.t0 ?? null, lg.t1 ?? null, lg.km ?? null, lg.walkKm ?? null, lg.at ?? null, lg.line ?? null]));
+  const addLegsStats = legs => {
+    for (const lg of legs) {
+      const g = ownVal(JR_MODE_GROUP, lg.m);
+      if (g) st.km[g] = (st.km[g] || 0) + (Number(lg.km) || 0);
+      const line = typeof lg.line === "string" || typeof lg.line === "number" ? String(lg.line).trim() : "";
+      if (line && g && g !== "car" && g !== "bike") {
+        st.lines[line] = st.lines[line] || {n: 0, m: lg.m};
+        st.lines[line].n++;
+      }
+    }
+  };
+  for (const [d, dayEntries] of byDay) {
+    const items = dayEntries.map(x => {
+      const legs = tlLegsFor(x.t.id, d);
+      return {x, legs, legWalk: legs.length ? legWalkKm(legs) : 0};
+    });
+    const parts = new Set(items.filter(i => i.x.t.fromTimeline).map(i => i.x.t.fromTimeline.part || 0));
+    const multiPart = parts.size > 1;
+    let dayHasTlWalk = false;
+    if (multiPart) {
+      const seenSigs = new Set();
+      for (const item of items) {
+        if (!item.legs.length) continue;
+        legDays.add(d);
+        const sig = legSig(item.legs);
+        if (seenSigs.has(sig)) continue;
+        seenSigs.add(sig);
+        addLegsStats(item.legs);
+        if (item.legWalk > 0) {
+          st.km.walk = (st.km.walk || 0) + item.legWalk;
+          dayHasTlWalk = true;
         }
-        st.km.walk = (st.km.walk || 0) + walk;
       }
     } else {
-      walk = Number(t.hike?.distKm) || 0;
-      st.km.walk = (st.km.walk || 0) + walk;
+      const withLegs = items.filter(i => i.legs.length);
+      if (withLegs.length) {
+        legDays.add(d);
+        // the same day shown for two tours (a catalog tour and its own trip) counts once
+        const best = withLegs.reduce((a, b) => (b.legWalk > a.legWalk || (b.legWalk === a.legWalk && b.legs.length > a.legs.length)) ? b : a);
+        addLegsStats(best.legs);
+        if (best.legWalk > 0) {
+          st.km.walk = (st.km.walk || 0) + best.legWalk;
+          dayHasTlWalk = true;
+        }
+      }
     }
-    const dt = new Date(`${x.d}T12:00:00`);
-    st.months[dt.getMonth()]++;
-    st.years[x.d.slice(0, 4)] = (st.years[x.d.slice(0, 4)] || 0) + 1;
-    st.weekdays[dt.getDay()]++;
-    const reg = t.region || "weitere";
-    st.regions[reg] = (st.regions[reg] || 0) + 1;
-    if (walk > 0 && (!st.longest || walk > st.longest.km)) st.longest = {x, km: walk};
-    // farthest point of the day: stops of the tour (round trips start and end at home), the track, the stations you used
-    const pts = [t.transit?.startStop, t.transit?.endStop, ...(t.transit?.vias || [])].filter(p => p && p.lat != null).map(p => [Number(p.lat), Number(p.lon)])
-      .concat([t.hike?.startCoord, t.hike?.endCoord].filter(c => Array.isArray(c) && c.length === 2))
-      .concat(legs.flatMap(lg => [lg.fp, lg.tp]).filter(c => Array.isArray(c) && c.length === 2));
-    const away = Math.max(0, ...pts.map(c => haversineM([base.lat, base.lon], c))) / 1000;
-    if (away > 0 && (!st.farthest || away > st.farthest.km)) st.farthest = {x, km: away};
-    if (!st.first || x.d < st.first.d) st.first = x;
-    if (!st.last || x.d > st.last.d) st.last = x;
-    if (doneDates(t.id).slice(-1)[0] === x.d) st.firstTime++;      // the oldest date of this tour is this one
+    for (const item of items) {
+      const {x, legs, legWalk} = item;
+      const t = x.t;
+      const hikeKm = Number(t.hike?.distKm) || 0;
+      if (!dayHasTlWalk && hikeKm > 0) {
+        st.km.walk = (st.km.walk || 0) + hikeKm;
+      } else if (multiPart && legs.length && legWalk === 0 && hikeKm > 0) {
+        st.km.walk = (st.km.walk || 0) + hikeKm;
+      }
+      const walk = legWalk > 0 ? legWalk : hikeKm;
+      const dt = new Date(`${x.d}T12:00:00`);
+      st.months[dt.getMonth()]++;
+      st.years[x.d.slice(0, 4)] = (st.years[x.d.slice(0, 4)] || 0) + 1;
+      st.weekdays[dt.getDay()]++;
+      const reg = t.region || "weitere";
+      st.regions[reg] = (st.regions[reg] || 0) + 1;
+      if (walk > 0 && (!st.longest || walk > st.longest.km)) st.longest = {x, km: walk};
+      // farthest point of the day: stops of the tour (round trips start and end at home), the track, the stations you used
+      const pts = [t.transit?.startStop, t.transit?.endStop, ...(t.transit?.vias || [])].filter(p => p && p.lat != null).map(p => [Number(p.lat), Number(p.lon)])
+        .concat([t.hike?.startCoord, t.hike?.endCoord].filter(c => Array.isArray(c) && c.length === 2))
+        .concat(legs.flatMap(lg => [lg.fp, lg.tp]).filter(c => Array.isArray(c) && c.length === 2));
+      const away = Math.max(0, ...pts.map(c => haversineM([base.lat, base.lon], c))) / 1000;
+      if (away > 0 && (!st.farthest || away > st.farthest.km)) st.farthest = {x, km: away};
+      if (!st.first || x.d < st.first.d) st.first = x;
+      if (!st.last || x.d > st.last.d) st.last = x;
+      if (doneDates(t.id).slice(-1)[0] === x.d) st.firstTime++;      // the oldest date of this tour is this one
+    }
   }
   st.legDays = legDays.size;
   return st;
