@@ -8980,6 +8980,10 @@ const JR_GROUP_COL = {train: "rb", tram: "tram", bus: "bus", ferry: "ferry", car
 function jrYearStats(list) {
   const dated = list.filter(x => parseIsoDate(x.d) !== null);
   const base = getBaseInfo(state.base);
+  const homePt = (HOME && HOME.lat != null && HOME.lon != null && Number.isFinite(Number(HOME.lat)) && Number.isFinite(Number(HOME.lon)))
+    ? [Number(HOME.lat), Number(HOME.lon)] : [Number(base.lat), Number(base.lon)];
+  const toPt = c => (Array.isArray(c) && c.length >= 2 && c[0] != null && c[1] != null && c[0] !== "" && c[1] !== "" && Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1]))) ? [Number(c[0]), Number(c[1])] : null;
+  const stopPt = p => (p && p.lat != null && p.lon != null && p.lat !== "" && p.lon !== "" && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))) ? [Number(p.lat), Number(p.lon)] : null;
   const st = {tours: dated.length, undated: list.length - dated.length, days: new Set(dated.map(x => x.d)).size, km: Object.create(null), lines: Object.create(null), months: Array(12).fill(0), years: Object.create(null),
     legDays: 0, longest: null, farthest: null, first: null, last: null, regions: Object.create(null), weekdays: Array(7).fill(0), firstTime: 0};
   const byDay = new Map();
@@ -9055,10 +9059,17 @@ function jrYearStats(list) {
       st.regions[reg] = (st.regions[reg] || 0) + 1;
       if (walk > 0 && (!st.longest || walk > st.longest.km)) st.longest = {x, km: walk};
       // farthest point of the day: stops of the tour (round trips start and end at home), the track, the stations you used
-      const pts = [t.transit?.startStop, t.transit?.endStop, ...(t.transit?.vias || [])].filter(p => p && p.lat != null).map(p => [Number(p.lat), Number(p.lon)])
-        .concat([t.hike?.startCoord, t.hike?.endCoord].filter(c => Array.isArray(c) && c.length === 2))
-        .concat(legs.flatMap(lg => [lg.fp, lg.tp]).filter(c => Array.isArray(c) && c.length === 2));
-      const away = Math.max(0, ...pts.map(c => haversineM([base.lat, base.lon], c))) / 1000;
+      const pts = [
+        ...[t.transit?.startStop, t.transit?.endStop, ...(t.transit?.vias || [])].map(stopPt),
+        ...[t.hike?.startCoord, t.hike?.endCoord].map(toPt),
+        ...legs.flatMap(lg => [lg.fp, lg.tp]).map(toPt)
+      ].filter(Boolean);
+      let maxM = 0;
+      for (const c of pts) {
+        const m = haversineM(homePt, c);
+        if (Number.isFinite(m) && m > maxM) maxM = m;
+      }
+      const away = maxM / 1000;
       if (away > 0 && (!st.farthest || away > st.farthest.km)) st.farthest = {x, km: away};
       if (!st.first || x.d < st.first.d) st.first = x;
       if (!st.last || x.d > st.last.d) st.last = x;
@@ -10310,6 +10321,7 @@ $("#geoResults").addEventListener("click", e => {
     HOME = {name, lat, lon};
     store.set("home", HOME);
     renderHeader();
+    if (state.tab === "tagebuch" && !state.sel) renderJournalView();
     closeHomeModal();
   }
 });
@@ -10323,6 +10335,7 @@ $("#homeGpsBtn").addEventListener("click", () => {
     HOME = {name, lat, lon};
     store.set("home", HOME);
     renderHeader();
+    if (state.tab === "tagebuch" && !state.sel) renderJournalView();
     closeHomeModal();
   }, () => {}, {timeout: 5000});
 });
@@ -10338,6 +10351,7 @@ $("#saveHomeBtn").addEventListener("click", () => {
   HOME = {name, lat, lon};
   store.set("home", HOME);
   renderHeader();
+  if (state.tab === "tagebuch" && !state.sel) renderJournalView();
   closeHomeModal();
 });
 
@@ -10345,6 +10359,7 @@ $("#resetHomeBtn").addEventListener("click", () => {
   HOME = {...BASE_DEFAULTS[state.base]};
   store.set("home", HOME);
   renderHeader();
+  if (state.tab === "tagebuch" && !state.sel) renderJournalView();
   closeHomeModal();
 });
 
