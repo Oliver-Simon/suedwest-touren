@@ -151,7 +151,7 @@ Every feature from Survey (R1–R5) assigned to a milestone (zero unassigned fea
   {
     "generated": "YYYY-MM-DDTHH:MM",
     "bases": {
-      "jugenheim": {"name": "Jugenheim, Bickenbacher Straße 24g", "stopName": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim", "lat": 49.753891, "lon": 8.629438, "dhid": "de:06432:24355", "vrnId": "124355", "rmvId": "3024355", "nearestRail": {"name": "Bickenbach (Bergstr)", "ibnr": "8000956"}},
+      "jugenheim": {"name": "Jugenheim Bickenbacher Straße", "stopName": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim", "lat": 49.753891, "lon": 8.629438, "dhid": "de:06432:24355", "vrnId": "124355", "rmvId": "3024355", "nearestRail": {"name": "Bickenbach (Bergstr)", "ibnr": "8000956"}},
       "karlsruhe": {"name": "Karlsruhe Hbf", "stopName": "Karlsruhe Hbf", "lat": 48.993530, "lon": 8.401939, "dhid": "de:08212:89", "ibnr": "8000191"}
     },
     "days": {"wd": "2026-11-24", "sa": "2026-11-28", "so": "2026-11-29"},

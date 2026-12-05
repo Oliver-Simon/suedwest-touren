@@ -383,7 +383,7 @@ def _build_synthetic_fixture(tmp_dir: Path) -> Path:
         "generated": "2026-11-23T15:00",
         "bases": {
             "jugenheim": {
-                "name": "Jugenheim, Bickenbacher Straße 24g",
+                "name": "Jugenheim Bickenbacher Straße",
                 "stopName": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
                 "lat": 49.753891,
                 "lon": 8.629438,
@@ -451,7 +451,7 @@ __MANIFEST__
 <main id="list"></main>
 <section id="detail"></section>
 <div id="homeModal" role="dialog">
-  <button onclick="pickHome('Bickenbacher Straße 24g')">Bickenbacher Straße 24g</button>
+  <button onclick="pickHome('Jugenheim Bickenbacher Straße')">Jugenheim Bickenbacher Straße</button>
   <button onclick="pickHome('Karlsruhe Hbf')">Karlsruhe Hbf</button>
   <button onclick="pickHome('Karlsruhe Durlacher Tor / KIT')">Karlsruhe Durlacher Tor / KIT</button>
   <button onclick="pickHome('Bickenbach (Bergstr) Bahnhof')">Bickenbach (Bergstr) Bahnhof</button>

@@ -1655,7 +1655,12 @@ class TestT2_F24_DeepLinkBoundaries(unittest.TestCase):
             ui.open_card_index(0)
             ui.select_day("so")
             db_links = ui.detail_links()["db"]
-            self.assertTrue(any(days["so"] in u for u in db_links), f"Expected Sunday date {days['so']} in {db_links}")
+            # the app links the timetable's reference Sunday while it is ahead, otherwise the next Sunday
+            # (links never search in the past) – so the expected date depends on today
+            import datetime as _dt
+            ref, today = _dt.date.fromisoformat(days["so"]), _dt.date.today()
+            want = (ref if ref >= today else today + _dt.timedelta(days=(6 - today.weekday()) % 7)).isoformat()
+            self.assertTrue(any(want in u for u in db_links), f"Expected Sunday date {want} in {db_links}")
             h.assert_zero_errors("T2-118")
 
     def test_t2_119_switching_window_updates_db_hd_time(self) -> None:

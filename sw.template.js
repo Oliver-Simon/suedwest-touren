@@ -26,10 +26,17 @@ const TILE_HOSTS = [
 const MAX_TILES = 3000;
 const SHELL_KEY = new URL("./", self.location).href;
 
+// the app itself all-or-nothing; the photos one by one – a single photo missing (dead spot, 404) must not
+// stop the update (it is fetched again when shown)
+async function cacheImages(c) {
+  for (let i = 0; i < IMAGES.length; i += 12) {
+    await Promise.allSettled(IMAGES.slice(i, i + 12).map(u => c.add(new Request(u, {cache: "reload"}))));
+  }
+}
 self.addEventListener("install", e => {
   e.waitUntil(
     caches.open(VERSION)
-      .then(c => c.addAll(SHELL.concat(IMAGES).map(u => new Request(u, {cache: "reload"}))))
+      .then(c => c.addAll(SHELL.map(u => new Request(u, {cache: "reload"}))).then(() => cacheImages(c)))
       .then(() => self.skipWaiting())
   );
 });

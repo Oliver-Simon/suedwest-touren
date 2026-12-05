@@ -304,7 +304,7 @@
   "label": "miltenberg nach dieburg",
   "locations": {
    "startLocation": {
-    "name": "Bickenbacher Straße 24g, Seeheim-Jugenheim",
+    "name": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
     "id": null,
     "lat": 49.753491,
     "lon": 8.629581
@@ -659,7 +659,7 @@
     "lon": 8.619352
    },
    "targetLocation": {
-    "name": "Bickenbacher Straße 24g, Seeheim-Jugenheim",
+    "name": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
     "id": null,
     "lat": 49.753474,
     "lon": 8.62956
@@ -939,7 +939,7 @@
   "label": "Hirschhorn wandern",
   "locations": {
    "startLocation": {
-    "name": "Bickenbacher Straße 24g, Seeheim-Jugenheim",
+    "name": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
     "id": null,
     "lat": 49.75345,
     "lon": 8.629579
@@ -1343,7 +1343,7 @@
     "lon": 9.93593
    },
    "targetLocation": {
-    "name": "Bickenbacher Straße 24g, Seeheim-Jugenheim",
+    "name": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
     "id": null,
     "lat": 49.753473,
     "lon": 8.629573
@@ -1428,7 +1428,7 @@
   "label": "→ Buchklingen, Birkenau",
   "locations": {
    "startLocation": {
-    "name": "Bickenbacher Straße 24g, Seeheim-Jugenheim",
+    "name": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
     "id": null,
     "lat": 49.75345,
     "lon": 8.629579
@@ -1919,7 +1919,7 @@
   "label": "→ Zwingenberg(Baden)",
   "locations": {
    "startLocation": {
-    "name": "Bickenbacher Straße 24g, Seeheim-Jugenheim",
+    "name": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
     "id": null,
     "lat": 49.753486,
     "lon": 8.629561
@@ -2016,7 +2016,7 @@
   "label": "Wertheim → Würzburg Hbf",
   "locations": {
    "startLocation": {
-    "name": "Bickenbacher Straße 24g, Seeheim-Jugenheim",
+    "name": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
     "id": null,
     "lat": 49.753473,
     "lon": 8.629573
@@ -2431,7 +2431,7 @@
   "label": "→ Dimbach Ort",
   "locations": {
    "startLocation": {
-    "name": "Bickenbacher Straße 24g, Seeheim-Jugenheim",
+    "name": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
     "id": null,
     "lat": 49.75345,
     "lon": 8.629579

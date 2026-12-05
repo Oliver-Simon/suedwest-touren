@@ -35,7 +35,7 @@ def _synth_data_from_catalog(cat_path):
     cat = json.load(open(cat_path, encoding="utf-8"))
     bases = {
         "jugenheim": {
-            "name": "Jugenheim, Bickenbacher Straße 24g",
+            "name": "Jugenheim Bickenbacher Straße",
             "stopName": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
             "lat": 49.753891,
             "lon": 8.629438,

@@ -30,7 +30,7 @@ This document defines the requirement-driven, **opaque-box** End-to-End (E2E) te
 ### Mobile Browser Harness Standard (`412×915`)
 - **Viewport**: `412 × 915` (`device_scale_factor=2`, `is_mobile=True`, `has_touch=True`)
 - **Locale & Timezone**: `locale="de-DE"`, `timezone_id="Europe/Berlin"`
-- **Default Geolocation**: `49.753891, 8.629438` (Jugenheim, Bickenbacher Straße 24g), `permissions=["geolocation"]`
+- **Default Geolocation**: `49.753891, 8.629438` (Jugenheim Bickenbacher Straße), `permissions=["geolocation"]`
 - **Zero-Error Gate**: Every Playwright session attaches `pageerror` and `console` (`error`) listeners. During intentional `set_offline(True)` tests, only expected external tile/weather/geocoding host failures (`tile.openstreetmap.org`, `opentopomap.org`, `waymarkedtrails.org`, `nominatim.openstreetmap.org`, `api.met.no`, `open-meteo`) are ignored; all JS exceptions and same-origin asset errors are hard failures.
 
 ---

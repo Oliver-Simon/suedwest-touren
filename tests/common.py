@@ -54,7 +54,7 @@ KARLSRUHE_BASE = {
 }
 
 REQUIRED_PRESETS = [
-    "Bickenbacher Straße 24g",
+    "Jugenheim Bickenbacher Straße",
     "Karlsruhe Hbf",
     "Karlsruhe Durlacher Tor",
     "Bickenbach",
