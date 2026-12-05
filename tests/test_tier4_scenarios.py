@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import unittest
+from typing import Any
 
 from tests.common import (
     AppUI,
@@ -293,47 +295,97 @@ class TestTier4Scenarios(unittest.TestCase):
 
 # ---------------------------------------------------------------------------------------------------------
 # Tagebuch – Jahresrückblick (T4-014 .. T4-017). Synthetic diary data only (no Timeline data in the repo):
-# two catalog tours done on dated days, one with a reconstructed day, plus one own outing with its day.
+# catalog tours done on dated/undated days, reconstructed days, same-day deduplication and edge cases.
 # ---------------------------------------------------------------------------------------------------------
-def _diary_storage(loader: ContractLoader, with_legs: bool = True) -> dict[str, str]:
-    # catalog tours with short walks, so the own outing (12.4 km) is the longest walk
-    tours = [t for t in loader.data_json()["tours"] if float((t.get("hike") or {}).get("distKm") or 0) <= 8]
-    a, b = tours[0]["id"], tours[1]["id"]
+def _js_round(v: float) -> int:
+    return int(math.floor(v + 0.5))
+
+
+def _short_tours(loader: ContractLoader) -> list[dict[str, Any]]:
+    # catalog tours with non-zero short walks (<= 8 km), so the own outing (12.4 km) is the longest walk
+    return [
+        t for t in loader.data_json()["tours"]
+        if 0.5 <= float((t.get("hike") or {}).get("distKm") or 0) <= 8.0
+    ]
+
+
+def _diary_storage(
+    loader: ContractLoader,
+    with_legs: bool = True,
+    with_same_day: bool = False,
+    with_undated: bool = False,
+    with_bad_coords: bool = False,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    tours = _short_tours(loader)
+    a, b, c, d = tours[0], tours[1], tours[2], tours[3]
+    a_id, b_id, c_id, d_id = a["id"], b["id"], c["id"], d["id"]
+    a_dist = float(a["hike"]["distKm"])
+    b_dist = float(b["hike"]["distKm"])
+    c_dist = float(c["hike"]["distKm"])
+    d_dist = float(d["hike"]["distKm"])
+
     legs_a = [
         {"m": "re", "t0": "08:10", "t1": "08:50", "from": "Bickenbach(Bergstr)", "to": "Mannheim, Hauptbahnhof", "km": 40.0, "line": "RE 60"},
         {"m": "stay", "t0": "09:00", "t1": "14:00", "at": "Weinheim", "walkKm": 9.5},
         {"m": "bus", "t0": "14:10", "t1": "14:40", "from": "Weinheim", "to": "Bensheim, Bahnhof", "km": 12.0, "line": "Bus 670"},
+    ]
+    legs_d_ride_only = [
+        {"m": "rb", "t0": "09:00", "t1": "09:30", "from": "Bickenbach(Bergstr)", "to": "Heidelberg Hbf", "km": 20.0, "line": "RB 68"},
     ]
     legs_own = [
         {"m": "car", "t0": "10:00", "t1": "10:40", "from": "Jugenheim", "to": "Lindenfels", "km": 30.0},
         {"m": "stay", "t0": "10:40", "t1": "15:00", "at": "Lindenfels", "walkKm": 12.4},
         {"m": "car", "t0": "15:00", "t1": "15:40", "from": "Lindenfels", "to": "Jugenheim", "km": 30.0},
     ]
+    if with_bad_coords:
+        legs_own[0]["fp"] = [None, 8.62]
+        legs_own[0]["tp"] = ["bad", 8.78]
+    vias = [{"name": "Kaputter Punkt", "lat": 49.5}] if with_bad_coords else []
     own = {
         "id": "user-tl-2025-07-12", "source": "user", "region": "odenwald", "category": "eigene", "ring": True,
         "difficulty": "mittel", "title": {"de": "Wanderung: Lindenfels", "en": "Hike: Lindenfels"},
         "subtitle": {"de": "12.07.2025", "en": "12/07/2025"}, "places": ["Lindenfels", "Lindenfels"],
         "transit": {"kind": "curated", "startStop": {"name": "Lindenfels", "lat": 49.6836, "lon": 8.7808},
-                    "endStop": {"name": "Lindenfels", "lat": 49.6836, "lon": 8.7808}, "vias": []},
+                    "endStop": {"name": "Lindenfels", "lat": 49.6836, "lon": 8.7808}, "vias": vias},
         "hike": {"hasGpx": False, "distKm": 0, "elevGainM": 0, "elevLossM": 0, "walkMin": 0, "poly5": "", "elevProfile": [],
                  "startCoord": None, "endCoord": None},
         "durationMin": 300, "plans": {}, "fromTimeline": {"d": "2025-07-12", "part": 0},
         "recon": {"d": "2025-07-12", "legs": legs_own if with_legs else [], "path": ""},
     }
-    review = {"created": "", "range": [], "days": {}, "items": [
-        {"k": f"tour:{a}:2025-05-01", "type": "tour", "id": a, "d": "2025-05-01", "status": "yes", "legs": legs_a if with_legs else []},
-    ]}
-    return {
-        "sw:done": json.dumps({a: "2025-05-01", b: "2024-09-14", own["id"]: "2025-07-12"}),
-        "sw:doneLog": json.dumps({a: ["2025-05-01"], b: ["2025-10-03", "2024-09-14"], own["id"]: ["2025-07-12"]}),
+    done = {a_id: "2025-05-01", b_id: "2024-09-14", own["id"]: "2025-07-12"}
+    done_log = {a_id: ["2025-05-01"], b_id: ["2025-10-03", "2024-09-14"], own["id"]: ["2025-07-12"]}
+    items = [
+        {"k": f"tour:{a_id}:2025-05-01", "type": "tour", "id": a_id, "d": "2025-05-01", "status": "yes", "legs": legs_a if with_legs else []},
+    ]
+    if with_same_day:
+        # c on the same day as a (2025-05-01, Thursday) without legs -> must NOT double-count walk or weekday
+        done[c_id] = "2025-05-01"
+        done_log[c_id] = ["2025-05-01"]
+        # d on 2025-08-14 (Thursday) with ride-only legs (walk === 0) -> must fall back to d_dist
+        done[d_id] = "2025-08-14"
+        done_log[d_id] = ["2025-08-14"]
+        items.append({"k": f"tour:{d_id}:2025-08-14", "type": "tour", "id": d_id, "d": "2025-08-14", "status": "yes", "legs": legs_d_ride_only if with_legs else []})
+    if with_undated:
+        # undated tour: appears under "All" timeline, but review counts only dated tours + "+ 1 ohne Datum"
+        u_id = d_id if not with_same_day else tours[4]["id"]
+        done[u_id] = ""
+    review = {"created": "", "range": [], "days": {}, "items": items}
+    storage = {
+        "sw:done": json.dumps(done),
+        "sw:doneLog": json.dumps(done_log),
         "sw:userTours": json.dumps([own]),
         "sw:tlReview": json.dumps(review),
     }
+    meta = {"a_dist": a_dist, "b_dist": b_dist, "c_dist": c_dist, "d_dist": d_dist}
+    return storage, meta
 
 
 def _open_diary(h: MobileAppHarness, ui: AppUI, url: str, storage: dict[str, str]) -> None:
     ui.open_url(url)
-    h.page.evaluate("s => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }", storage)
+    h.page.evaluate(
+        "s => { localStorage.clear(); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }",
+        storage,
+    )
     h.page.reload(wait_until="domcontentloaded")
     ui.wait_for_cards()
     h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
@@ -343,64 +395,229 @@ def _open_diary(h: MobileAppHarness, ui: AppUI, url: str, storage: dict[str, str
 class TestTier4YearReview(unittest.TestCase):
     def test_t4_014_year_review_counts_modes_lines_and_walks(self) -> None:
         cfg, loader = _cfg_loader()
+        storage, meta = _diary_storage(loader, with_legs=True, with_same_day=True)
+        exp_walk = _js_round(9.5 + 12.4 + meta["b_dist"] + meta["d_dist"])
         with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
             ui = AppUI(h.page)
-            _open_diary(h, ui, srv.base_url, _diary_storage(loader))
+            _open_diary(h, ui, srv.base_url, storage)
             h.page.locator('[data-jr-year="2025"]').click()
             review = h.page.locator("#jrReview")
-            self.assertIn("Jahresrückblick 2025", review.locator("summary").inner_text())
-            self.assertIn("3 Touren an 3 Tagen", review.locator("summary").inner_text())
+            sum_txt = review.locator("summary").inner_text()
+            self.assertIn("Jahresrückblick 2025", sum_txt)
+            # 5 tours on 4 unique days (a & c share 2025-05-01)
+            self.assertIn("5 Touren an 4 Tagen", sum_txt)
             review.locator("summary").click()
             txt = review.inner_text()
-            # bus & train: RE 60 (40 km) + Bus 670 (12 km); car 60 km; on foot 9.5 + 12.4 (+ the catalog walk, no legs)
-            self.assertRegex(txt, r"52\s*km Bus & Bahn")
+            # Tiles: 4 Ausflugstage, 72 km Bus & Bahn (40+12+20), 60 km Auto, exact walk (no c_dist double count, d_dist fallback)
+            self.assertRegex(txt, r"4\s*Ausflugs\u00AD?tage")
+            self.assertRegex(txt, r"72\s*km Bus & Bahn")
             self.assertRegex(txt, r"60\s*km Auto")
-            self.assertIn("RE 60", txt)
-            self.assertIn("Bus 670", txt)
-            self.assertIn("Längster Weg zu Fuß", txt)
-            self.assertIn("Wanderung: Lindenfels", txt)
-            self.assertIn("Zum ersten Mal gemacht", txt)
-            self.assertRegex(txt, r"2 von 3 Touren")
+            self.assertRegex(txt, rf"\b{exp_walk}\s*km zu Fuß")
+            # Mode bars ("So warst du unterwegs")
+            modes_txt = review.locator(".jr-modes").inner_text()
+            self.assertIn("Zug & S-Bahn", modes_txt)
+            self.assertIn("60 km", modes_txt)
+            self.assertIn("Bus", modes_txt)
+            self.assertIn("12 km", modes_txt)
+            self.assertIn("Auto", modes_txt)
+            self.assertIn(f"{exp_walk} km", modes_txt)
+            # Lines with counts ("Deine Linien")
+            lines_txt = review.locator(".jr-toplines").inner_text()
+            self.assertRegex(lines_txt, r"RE 60\s*1-mal")
+            self.assertRegex(lines_txt, r"Bus 670\s*1-mal")
+            self.assertRegex(lines_txt, r"RB 68\s*1-mal")
+            # Month bars accessible labels
+            col_labels = [
+                review.locator(".jr-col").nth(i).get_attribute("aria-label") or ""
+                for i in range(review.locator(".jr-col").count())
+            ]
+            self.assertIn("Mai: 2 Touren", col_labels)
+            self.assertIn("Juli: 1 Tour", col_labels)
+            self.assertIn("August: 1 Tour", col_labels)
+            self.assertIn("Oktober: 1 Tour", col_labels)
+            self.assertIn("Januar: 0 Touren", col_labels)
+            # Specific highlight <li> checks
+            longest_li = review.locator(".jr-hl li").filter(has_text="Längster Weg zu Fuß").inner_text()
+            self.assertIn("Wanderung: Lindenfels", longest_li)
+            self.assertIn("12,4 km", longest_li)
+            # Weekday counts unique days: 2 Thursdays (2025-05-01 counted once + 2025-08-14), NOT 3-mal
+            weekday_li = review.locator(".jr-hl li").filter(has_text="Lieblingstag").inner_text()
+            self.assertIn("Donnerstag", weekday_li)
+            self.assertIn("2-mal", weekday_li)
+            first_time_li = review.locator(".jr-hl li").filter(has_text="Zum ersten Mal gemacht").inner_text()
+            self.assertIn("4 von 5 Touren", first_time_li)
+            # Heading level & emoji accessibility (Befund 10)
+            self.assertEqual(review.locator("h3").count(), 0, "Review must use <h2> without skipping heading levels")
+            self.assertGreaterEqual(review.locator("h2").count(), 4)
+            self.assertGreater(review.locator('.jr-mode-lbl span[aria-hidden="true"]').count(), 0)
+            self.assertGreater(review.locator('.jr-toplines span[aria-hidden="true"]').count(), 0)
             h.assert_zero_errors("T4-014")
 
     def test_t4_015_all_years_review_by_year_and_open_state_kept(self) -> None:
         cfg, loader = _cfg_loader()
+        storage, _ = _diary_storage(loader, with_legs=True, with_undated=True)
         with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
             ui = AppUI(h.page)
-            _open_diary(h, ui, srv.base_url, _diary_storage(loader))
+            _open_diary(h, ui, srv.base_url, storage)
             h.page.locator('[data-jr-year="2025"]').click()
             h.page.locator("#jrReview summary").click()
             h.page.locator('[data-jr-year="all"]').click()
             review = h.page.locator("#jrReview")
             self.assertEqual(review.get_attribute("open"), "", "Review must stay open when switching the year")
-            txt = review.inner_text().lower()          # headings are upper case by CSS
-            self.assertIn("alle jahre im rückblick", txt)
-            self.assertIn("nach jahren", txt)
-            self.assertIn("4 touren an 4 tagen", txt)
+            txt = review.inner_text()
+            txt_low = txt.lower()                      # headings are upper case by CSS
+            self.assertIn("alle jahre im rückblick", txt_low)
+            self.assertIn("nach jahren", txt_low)
+            # Undated tour separated cleanly (Befund 1): 4 dated tours on 4 days + 1 without date
+            self.assertIn("4 Touren an 4 Tagen · + 1 ohne Datum", txt)
+            self.assertNotIn("Zum ersten Mal gemacht", txt)
+            # Year bars exact values (2024: 1, 2025: 3)
+            yr_labels = [
+                review.locator(".jr-col").nth(i).get_attribute("aria-label") or ""
+                for i in range(review.locator(".jr-col").count())
+            ]
+            self.assertEqual(yr_labels, ["2024: 1 Tour", "2025: 3 Touren"])
+            # English UI check (header is on Entdecken tab)
+            h.page.locator('.bnav-btn[data-tab="entdecken"]').click()
+            ui.toggle_lang()
+            h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
+            h.page.wait_for_selector("#jrReview", timeout=6000)
+            review = h.page.locator("#jrReview")
+            en_txt = review.inner_text()
+            en_low = en_txt.lower()
+            self.assertEqual(review.get_attribute("open"), "", "Review must stay open after language switch")
+            self.assertIn("all years in review", en_low)
+            self.assertIn("4 tours on 4 days · + 1 without a date", en_low)
+            self.assertIn("by year", en_low)
+            self.assertIn("how you travelled", en_low)
+            self.assertIn("your lines", en_low)
+            self.assertIn("highlights", en_low)
+            self.assertNotIn("done for the first time", en_low)
+            en_yr_labels = [
+                review.locator(".jr-col").nth(i).get_attribute("aria-label") or ""
+                for i in range(review.locator(".jr-col").count())
+            ]
+            self.assertEqual(en_yr_labels, ["2024: 1 tour", "2025: 3 tours"])
             h.assert_zero_errors("T4-015")
 
     def test_t4_016_highlight_opens_the_tour(self) -> None:
         cfg, loader = _cfg_loader()
+        storage, _ = _diary_storage(loader, with_legs=True, with_bad_coords=True)
         with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
             ui = AppUI(h.page)
-            _open_diary(h, ui, srv.base_url, _diary_storage(loader))
+            _open_diary(h, ui, srv.base_url, storage)
             h.page.locator('[data-jr-year="2025"]').click()
             h.page.locator("#jrReview summary").click()
-            h.page.locator("#jrReview .jr-hl li[data-saved-id]").filter(has_text="Längster Weg").click()
+            review = h.page.locator("#jrReview")
+            # Incomplete coords must not NaN-poison "Am weitesten weg" (Befund 6)
+            far_before = review.locator(".jr-hl li").filter(has_text="Am weitesten weg").inner_text()
+            m_before = re.search(r"(\d+)\s*km Luftlinie", far_before)
+            self.assertIsNotNone(m_before, f"Expected farthest distance despite bad coords, got: {far_before!r}")
+            km_before = int(m_before.group(1))
+            self.assertGreater(km_before, 0)
+            # Keyboard activation on native <button> highlight (Befund 3)
+            hl_btn = review.locator(".jr-hl button[data-saved-id]").filter(has_text="Längster Weg")
+            self.assertEqual(hl_btn.count(), 1)
+            hl_btn.focus()
+            h.page.keyboard.press("Enter")
             ui.wait_for_detail()
             self.assertIn("Lindenfels", ui.detail_text())
+            # Return to diary, change custom HOME via Home Modal, and verify "Am weitesten weg" updates (Befund 6)
+            ui.go_back()
+            h.page.wait_for_selector("#jrReview", timeout=6000)
+            h.page.locator('.bnav-btn[data-tab="entdecken"]').click()
+            ui.open_home_modal()
+            h.page.locator("#customHomeName").fill("Freiburg Test")
+            h.page.locator("#customHomeLat").fill("48.0")
+            h.page.locator("#customHomeLon").fill("7.85")
+            h.page.locator("#saveHomeBtn").click()
+            h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
+            h.page.wait_for_selector("#jrReview", timeout=6000)
+            far_after = h.page.locator("#jrReview .jr-hl li").filter(has_text="Am weitesten weg").inner_text()
+            m_after = re.search(r"(\d+)\s*km Luftlinie", far_after)
+            self.assertIsNotNone(m_after, f"Expected updated farthest distance, got: {far_after!r}")
+            km_after = int(m_after.group(1))
+            self.assertNotEqual(km_after, km_before, "Custom HOME must update farthest distance in diary review")
+            self.assertGreater(km_after, 150)
             h.assert_zero_errors("T4-016")
 
     def test_t4_017_review_without_timeline_days_dark_narrow(self) -> None:
         cfg, loader = _cfg_loader()
+        storage_no_legs, meta = _diary_storage(loader, with_legs=False)
+        exp_fallback_walk = _js_round(meta["a_dist"] + meta["b_dist"])
         with StaticServer(cfg.root) as srv, MobileAppHarness(viewport=(360, 740), color_scheme="dark") as h:
             ui = AppUI(h.page)
-            _open_diary(h, ui, srv.base_url, _diary_storage(loader, with_legs=False))
+            _open_diary(h, ui, srv.base_url, storage_no_legs)
             h.page.locator('[data-jr-year="2025"]').click()
             h.page.locator("#jrReview summary").click()
-            txt = h.page.locator("#jrReview").inner_text().lower()   # headings are upper case by CSS
-            self.assertIn("erscheinen, sobald", txt)
-            self.assertNotIn("so warst du unterwegs", txt)
+            review = h.page.locator("#jrReview")
+            txt = review.inner_text()
+            low = txt.lower()                          # headings are upper case by CSS
+            self.assertRegex(txt, r"\b0\s*km Bus & Bahn")
+            self.assertRegex(txt, r"\b0\s*km Auto")
+            self.assertRegex(txt, rf"\b{exp_fallback_walk}\s*km zu Fuß")
+            self.assertIn("erscheinen, sobald", low)
+            self.assertNotIn("so warst du unterwegs", low)
+            self.assertNotIn("deine linien", low)
             sw, iw = ui.scroll_overflow_ok()
-            self.assertLessEqual(sw - iw, 1, "horizontal overflow in the year review")
+            self.assertLessEqual(sw - iw, 1, "horizontal overflow in the year review without legs")
+
+            # Phase 2: edge cases in narrow 360px dark mode — prototype keys, HTML escaping, long line name,
+            # wide year gap (1970..2025), invalid ISO dates, and singular 1-day note
+            tours = _short_tours(loader)
+            t0_id = tours[0]["id"]
+            long_xss_line = "<img src=x onerror=alert(1)> SEV Langstrecke Darmstadt – Bensheim – Weinheim – Heidelberg"
+            edge_own = {
+                "id": "user-tl-2025-06-15", "source": "user", "region": "toString", "category": "eigene", "ring": True,
+                "difficulty": "leicht", "title": {"de": "<b>Testort</b>", "en": "<b>Testplace</b>"},
+                "subtitle": {"de": "15.06.2025", "en": "15/06/2025"}, "places": ["<b>Testort</b>", "<b>Testort</b>"],
+                "transit": {"kind": "curated", "startStop": {"name": "<b>Testort</b>", "lat": 49.68, "lon": 8.78},
+                            "endStop": {"name": "<b>Testort</b>", "lat": 49.68, "lon": 8.78}, "vias": []},
+                "hike": {"hasGpx": False, "distKm": 0, "elevGainM": 0, "elevLossM": 0, "walkMin": 0, "poly5": "", "elevProfile": [],
+                         "startCoord": None, "endCoord": None},
+                "durationMin": 120, "plans": {}, "fromTimeline": {"d": "2025-06-15", "part": 0},
+                "recon": {"d": "2025-06-15", "legs": [
+                    {"m": "bus", "t0": "09:00", "t1": "09:45", "km": 18.0, "line": long_xss_line},
+                    {"m": "bus", "t0": "09:50", "t1": "10:00", "km": 4.0, "line": "__proto__"},
+                    {"m": "bus", "t0": "10:05", "t1": "10:15", "km": 4.0, "line": "constructor"},
+                    {"m": "constructor", "t0": "10:20", "t1": "10:30", "km": 99.0, "line": "BadMode"},
+                    {"m": "stay", "t0": "10:30", "t1": "12:00", "at": "<b>Testort</b>", "walkKm": 6.0},
+                ], "path": ""},
+            }
+            edge_storage = {
+                "sw:done": json.dumps({edge_own["id"]: "2025-06-15", t0_id: "1970-05-10"}),
+                "sw:doneLog": json.dumps({
+                    edge_own["id"]: ["2025-06-15", "2025-02-30", "2025-13-01"],
+                    t0_id: ["1970-05-10"],
+                }),
+                "sw:userTours": json.dumps([edge_own]),
+                "sw:tlReview": json.dumps({"created": "", "range": [], "days": {}, "items": []}),
+            }
+            _open_diary(h, ui, srv.base_url, edge_storage)
+            h.page.locator('[data-jr-year="2025"]').click()
+            h.page.locator("#jrReview summary").click()
+            txt25 = h.page.locator("#jrReview").inner_text()
+            # Singular 1-day note (Befund 12), invalid ISO dates ignored (not shifted to March!)
+            self.assertIn("(1 von 1 Tag)", txt25)
+            self.assertIn("1 Tour an 1 Tag", txt25)
+            self.assertNotIn("0-mal", txt25)
+            self.assertNotIn("[native code]", txt25)
+            # HTML escaped (literal text present, no injected <img src="x">)
+            self.assertIn("<img src=x onerror=alert(1)>", txt25)
+            self.assertEqual(h.page.locator('#jrReview img[src="x"]').count(), 0)
+            # Prototype not polluted (Befund 4)
+            self.assertFalse(h.page.evaluate("() => Object.prototype.hasOwnProperty.call(Object.prototype, 'n')"))
+            # Wide year gap (> 20 years) renders sparse 4-digit years instead of 56 columns (Befund 9)
+            h.page.locator('[data-jr-year="all"]').click()
+            yr_cols = h.page.locator("#jrReview .jr-col")
+            self.assertEqual(yr_cols.count(), 2)
+            self.assertEqual(
+                [yr_cols.nth(0).get_attribute("aria-label"), yr_cols.nth(1).get_attribute("aria-label")],
+                ["1970: 1 Tour", "2025: 1 Tour"],
+            )
+            self.assertIn("1970", yr_cols.nth(0).inner_text())
+            self.assertIn("2025", yr_cols.nth(1).inner_text())
+            self.assertNotIn("[native code]", h.page.locator("#jrReview").inner_text())
+            sw2, iw2 = ui.scroll_overflow_ok()
+            self.assertLessEqual(sw2 - iw2, 1, "horizontal overflow with long line name / wide year gap")
             h.assert_zero_errors("T4-017")
