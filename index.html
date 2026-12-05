@@ -4620,7 +4620,17 @@ function loadValidDone() {
 }
 
 /* every date a tour was done: {tourId: ["YYYY-MM-DD", ...]} newest first; "done" keeps the newest date */
-const isIsoDate = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ""));
+function parseIsoDate(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ""));
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), day = Number(m[3]);
+  if (mo < 1 || mo > 12 || day < 1 || day > 31) return null;
+  const dt = new Date(2000, 0, 1, 12, 0, 0);
+  dt.setFullYear(y, mo - 1, day);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== day) return null;
+  return dt;
+}
+const isIsoDate = d => parseIsoDate(d) !== null;
 function loadDoneLog() {
   const raw = store.get("doneLog", {});
   const out = {};
@@ -9613,7 +9623,7 @@ function jrEntryHTML(x) {
   const t = x.t;
   const h = t.hike || {};
   const loc = state.lang === "en" ? "en-GB" : "de-DE";
-  const dt = x.d ? new Date(`${x.d}T12:00:00`) : null;
+  const dt = parseIsoDate(x.d);
   const meta = [
     h.distKm ? `🥾 ${tlKm(h.distKm)} km` : "",
     h.elevGainM ? `↗ ${Math.round(h.elevGainM)} hm` : "",
@@ -9636,7 +9646,7 @@ const ownVal = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k)
 const JR_MODE_GROUP = {rb: "train", re: "train", ice: "train", sbahn: "train", tram: "tram", subway: "tram", bus: "bus", ferry: "ferry", car: "car", bike: "bike"};
 const JR_GROUP_COL = {train: "rb", tram: "tram", bus: "bus", ferry: "ferry", car: "car", bike: "bike", walk: "walk"};
 function jrYearStats(list) {
-  const dated = list.filter(x => x.d);
+  const dated = list.filter(x => parseIsoDate(x.d) !== null);
   const base = getBaseInfo(state.base);
   const st = {tours: dated.length, undated: list.length - dated.length, days: new Set(dated.map(x => x.d)).size, km: Object.create(null), lines: Object.create(null), months: Array(12).fill(0), years: Object.create(null),
     legDays: 0, longest: null, farthest: null, first: null, last: null, regions: Object.create(null), weekdays: Array(7).fill(0), firstTime: 0};
@@ -9695,6 +9705,8 @@ function jrYearStats(list) {
         }
       }
     }
+    const dt = parseIsoDate(d);
+    if (dt) st.weekdays[dt.getDay()]++;
     for (const item of items) {
       const {x, legs, legWalk} = item;
       const t = x.t;
@@ -9705,10 +9717,8 @@ function jrYearStats(list) {
         st.km.walk = (st.km.walk || 0) + hikeKm;
       }
       const walk = legWalk > 0 ? legWalk : hikeKm;
-      const dt = new Date(`${x.d}T12:00:00`);
-      st.months[dt.getMonth()]++;
+      if (dt) st.months[dt.getMonth()]++;
       st.years[x.d.slice(0, 4)] = (st.years[x.d.slice(0, 4)] || 0) + 1;
-      st.weekdays[dt.getDay()]++;
       const reg = t.region || "weitere";
       st.regions[reg] = (st.regions[reg] || 0) + 1;
       if (walk > 0 && (!st.longest || walk > st.longest.km)) st.longest = {x, km: walk};
@@ -9770,8 +9780,9 @@ function jrReviewHTML(list, yr) {
   if (st.last && st.last !== st.first) row("🏁", tDict.jrRvLast, st.last, when(st.last));
   const favReg = Object.entries(st.regions).sort((a, b) => b[1] - a[1])[0];
   if (favReg && Object.keys(st.regions).length > 1) row("🗺", tDict.jrRvRegion, null, `${ownVal(tDict.reg, favReg[0]) || favReg[0]} · ${tDict.jrRvTimes(favReg[1])}`);
-  const wd = st.weekdays.indexOf(Math.max(...st.weekdays));
-  if (st.days > 2) row("📅", tDict.jrRvWeekday, null, `${new Date(2026, 0, 4 + wd).toLocaleDateString(loc, {weekday: "long"})} · ${tDict.jrRvTimes(st.weekdays[wd])}`);
+  const maxWd = Math.max(...st.weekdays);
+  const wd = st.weekdays.indexOf(maxWd);
+  if (st.days > 2 && maxWd > 0) row("📅", tDict.jrRvWeekday, null, `${new Date(2026, 0, 4 + wd).toLocaleDateString(loc, {weekday: "long"})} · ${tDict.jrRvTimes(maxWd)}`);
   if (yr !== "all" && st.firstTime) row("✨", tDict.jrRvNew, null, tDict.jrRvNewOf(st.firstTime, st.tours));
   const highlights = hl.length ? `<h3>${esc(tDict.jrRvHigh)}</h3><ul class="jr-hl">${hl.join("")}</ul>` : "";
   const note = `<p class="jr-rv-note">${esc(st.legDays ? tDict.jrRvNote(st.legDays, st.days) : tDict.jrRvNoLegs)}</p>`;
