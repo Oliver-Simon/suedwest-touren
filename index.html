@@ -9614,7 +9614,7 @@ function jrEntryHTML(x) {
   const meta = [
     h.distKm ? `🥾 ${tlKm(h.distKm)} km` : "",
     h.elevGainM ? `↗ ${Math.round(h.elevGainM)} hm` : "",
-    tDict.reg[t.region] || ""
+    ownVal(tDict.reg, t.region) || ""
   ].filter(Boolean).join(" · ");
   return `<li class="jr-entry" data-saved-id="${esc(t.id)}" data-jr-day="${esc(x.d)}" role="button" tabindex="0">
     <div class="jr-when">${dt ? `<b>${dt.getDate()}</b><span>${esc(dt.toLocaleDateString(loc, {weekday: "short"}).replace(/\.$/, ""))}</span>` : `<span>–</span>`}</div>
@@ -9629,13 +9629,14 @@ function jrEntryHTML(x) {
   </li>`;
 }
 /* ---------- year in review: numbers from the diary and the reconstructed days (Timeline) ---------- */
+const ownVal = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
 const JR_MODE_GROUP = {rb: "train", re: "train", ice: "train", sbahn: "train", tram: "tram", subway: "tram", bus: "bus", ferry: "ferry", car: "car", bike: "bike"};
 const JR_GROUP_COL = {train: "rb", tram: "tram", bus: "bus", ferry: "ferry", car: "car", bike: "bike", walk: "walk"};
 function jrYearStats(list) {
   const dated = list.filter(x => x.d);
   const base = getBaseInfo(state.base);
-  const st = {tours: list.length, days: new Set(dated.map(x => x.d)).size, km: {}, lines: {}, months: Array(12).fill(0), years: {},
-    legDays: 0, longest: null, farthest: null, first: null, last: null, regions: {}, weekdays: Array(7).fill(0), firstTime: 0};
+  const st = {tours: list.length, days: new Set(dated.map(x => x.d)).size, km: Object.create(null), lines: Object.create(null), months: Array(12).fill(0), years: Object.create(null),
+    legDays: 0, longest: null, farthest: null, first: null, last: null, regions: Object.create(null), weekdays: Array(7).fill(0), firstTime: 0};
   const seenLegs = new Set();
   const legDays = new Set();
   for (const x of dated) {
@@ -9650,11 +9651,12 @@ function jrYearStats(list) {
       if (!seenLegs.has(key)) {
         seenLegs.add(key);
         for (const lg of legs) {
-          const g = JR_MODE_GROUP[lg.m];
+          const g = ownVal(JR_MODE_GROUP, lg.m);
           if (g) st.km[g] = (st.km[g] || 0) + (Number(lg.km) || 0);
-          if (lg.line && g && g !== "car" && g !== "bike") {
-            st.lines[lg.line] = st.lines[lg.line] || {n: 0, m: lg.m};
-            st.lines[lg.line].n++;
+          const line = typeof lg.line === "string" || typeof lg.line === "number" ? String(lg.line).trim() : "";
+          if (line && g && g !== "car" && g !== "bike") {
+            st.lines[line] = st.lines[line] || {n: 0, m: lg.m};
+            st.lines[line].n++;
           }
         }
         st.km.walk = (st.km.walk || 0) + walk;
@@ -9696,11 +9698,11 @@ function jrReviewHTML(list, yr) {
   const groups = ["train", "bus", "tram", "ferry", "car", "bike", "walk"].filter(g => (st.km[g] || 0) >= 0.5);
   const maxKm = Math.max(1, ...groups.map(g => st.km[g]));
   const modes = st.legDays && groups.length ? `<h3>${esc(tDict.jrRvModes)}</h3><div class="jr-modes">${groups.map(g =>
-    `<div class="jr-mode" style="--c:${rcCol(JR_GROUP_COL[g])}"><span class="jr-mode-lbl">${TL_MODE_ICO[JR_GROUP_COL[g]] || "🥾"} ${esc(tDict.jrMode[g])}</span><span class="jr-mode-bar"><i style="width:${Math.max(2, Math.round(st.km[g] / maxKm * 100))}%"></i></span><b>${esc(n0(st.km[g]))} km</b></div>`).join("")}</div>` : "";
+    `<div class="jr-mode" style="--c:${rcCol(ownVal(JR_GROUP_COL, g))}"><span class="jr-mode-lbl">${tlModeIco(ownVal(JR_GROUP_COL, g)) || "🥾"} ${esc(tDict.jrMode[g])}</span><span class="jr-mode-bar"><i style="width:${Math.max(2, Math.round(st.km[g] / maxKm * 100))}%"></i></span><b>${esc(n0(st.km[g]))} km</b></div>`).join("")}</div>` : "";
   // most used lines
   const top = Object.entries(st.lines).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).slice(0, 8);
   const lines = top.length ? `<h3>${esc(tDict.jrRvLines)}</h3><div class="jr-toplines">${top.map(([l, v]) =>
-    `<span class="rc-chip" style="--c:${rcCol(v.m)}">${TL_MODE_ICO[v.m] || ""} ${esc(l)}<b>${esc(tDict.jrRvTimes(v.n))}</b></span>`).join("")}</div>` : "";
+    `<span class="rc-chip" style="--c:${rcCol(v.m)}">${tlModeIco(v.m)} ${esc(l)}<b>${esc(tDict.jrRvTimes(v.n))}</b></span>`).join("")}</div>` : "";
   // months (one year) or years (all)
   let cols;
   if (yr === "all") {
@@ -9721,7 +9723,7 @@ function jrReviewHTML(list, yr) {
   if (st.first) row("🌱", tDict.jrRvFirst, st.first, when(st.first));
   if (st.last && st.last !== st.first) row("🏁", tDict.jrRvLast, st.last, when(st.last));
   const favReg = Object.entries(st.regions).sort((a, b) => b[1] - a[1])[0];
-  if (favReg && Object.keys(st.regions).length > 1) row("🗺", tDict.jrRvRegion, null, `${tDict.reg[favReg[0]] || favReg[0]} · ${tDict.jrRvTimes(favReg[1])}`);
+  if (favReg && Object.keys(st.regions).length > 1) row("🗺", tDict.jrRvRegion, null, `${ownVal(tDict.reg, favReg[0]) || favReg[0]} · ${tDict.jrRvTimes(favReg[1])}`);
   const wd = st.weekdays.indexOf(Math.max(...st.weekdays));
   if (st.days > 2) row("📅", tDict.jrRvWeekday, null, `${new Date(2026, 0, 4 + wd).toLocaleDateString(loc, {weekday: "long"})} · ${tDict.jrRvTimes(st.weekdays[wd])}`);
   if (yr !== "all" && st.firstTime) row("✨", tDict.jrRvNew, null, tDict.jrRvNewOf(st.firstTime, st.tours));
@@ -10088,10 +10090,11 @@ function closeTlReview() {
 }
 const TL_MODE_ICO = {IN_TRAIN: "🚆", IN_BUS: "🚌", IN_TRAM: "🚋", IN_SUBWAY: "🚇", IN_FERRY: "⛴️",
   rb: "🚆", re: "🚆", ice: "🚄", sbahn: "🚆", tram: "🚋", subway: "🚇", bus: "🚌", ferry: "⛴️", car: "🚗", bike: "🚲"};
+const tlModeIco = m => ownVal(TL_MODE_ICO, m) || "";
 /* ---------- the reconstructed day (legs from the Timeline, lines matched to the timetable) ---------- */
 const RC_COL = {rb: MODE_COLORS.rb, re: MODE_COLORS.re, ice: "#be123c", sbahn: MODE_COLORS.sbahn, tram: MODE_COLORS.tram, subway: "#1d4ed8",
   bus: MODE_COLORS.bus, ferry: MODE_COLORS.ferry, car: "#475569", bike: "#65a30d", walk: "#15803D", other: "#64748b"};
-const rcCol = m => RC_COL[m] || "#64748b";
+const rcCol = m => ownVal(RC_COL, m) || "#64748b";
 const rcIsRide = lg => lg && lg.m !== "stay" && lg.m !== "walk";
 function rcMin(a, b) {
   const p = x => { const [h, m] = String(x || "").split(":").map(Number); return h * 60 + m; };
@@ -10102,13 +10105,13 @@ function rcMin(a, b) {
 }
 function rcLabel(lg) {
   const tDict = T();
-  return lg.line || tDict.rcMode[lg.m] || tDict.rcMode.other;
+  return lg.line || ownVal(tDict.rcMode, lg.m) || tDict.rcMode.other;
 }
 /* compact: 🚗 · RB 68 · RB 63 · 📍 Worms · Bus 610 … */
 function rcChipsHTML(legs, max) {
   const out = [];
   (legs || []).forEach(lg => {
-    if (rcIsRide(lg)) out.push(`<span class="rc-chip" style="--c:${rcCol(lg.m)}">${TL_MODE_ICO[lg.m] || ""}${lg.m === "car" || lg.m === "bike" ? "" : ` ${esc(lg.line || T().rcMode[lg.m] || "")}`}</span>`);
+    if (rcIsRide(lg)) out.push(`<span class="rc-chip" style="--c:${rcCol(lg.m)}">${tlModeIco(lg.m)}${lg.m === "car" || lg.m === "bike" ? "" : ` ${esc(lg.line || ownVal(T().rcMode, lg.m) || "")}`}</span>`);
     else if (lg.m === "stay" && !lg.xfer && lg.at) out.push(`<span class="rc-chip place">📍 ${esc(lg.at)}</span>`);
   });
   // drop a car leg / place repeated right after itself
@@ -10122,7 +10125,7 @@ function rcLegsHTML(legs) {
     if (rcIsRide(lg)) {
       const col = rcCol(lg.m);
       const dur = rcMin(lg.t0, lg.t1);
-      const top = [`<span class="badge mode-badge" style="background-color:${col};color:#ffffff">${TL_MODE_ICO[lg.m] || "•"} ${esc(rcLabel(lg))}</span>`];
+      const top = [`<span class="badge mode-badge" style="background-color:${col};color:#ffffff">${tlModeIco(lg.m) || "•"} ${esc(rcLabel(lg))}</span>`];
       if (lg.alt && lg.alt.length) top.push(`<span class="rc-alt">${esc(tDict.rcOr)} ${esc(lg.alt.join(", "))}</span>`);
       if (lg.dir && lg.line) top.push(`<span class="rc-dir">${esc(tDict.rcToward(lg.dir))}</span>`);
       if (dur) top.push(`<span class="rc-dur">${esc(fmtDur(dur))}${lg.m === "car" || !lg.line ? ` · ${esc(tlKm(lg.km))} km` : ""}</span>`);
