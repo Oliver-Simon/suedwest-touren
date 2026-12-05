@@ -66,10 +66,15 @@ class MainActivity : ComponentActivity() {
     /** Shared content (RegioNavigator text, Mapy GPX) waiting until the web UI is ready. */
     private var pendingShare: JSONObject? = null
 
-    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true || result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         pendingGeo?.let { (origin, cb) -> cb.invoke(origin, granted, false) }
         pendingGeo = null
     }
+
+    private fun hasLocation(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         val cb = pendingFilePathCallback
@@ -121,7 +126,7 @@ class MainActivity : ComponentActivity() {
         tiles = TileCache(this)
         ReminderReceiver.ensureChannel(this)
         pendingOpenTab = intent?.getStringExtra(ReminderReceiver.EXTRA_OPEN_TAB)?.takeIf { it.isNotBlank() }
-        pendingShare = readShare(intent)
+        receiveShare(intent)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -171,11 +176,11 @@ class MainActivity : ComponentActivity() {
         }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
-                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                if (hasLocation()) {
                     callback.invoke(origin, true, false)
                 } else {
                     pendingGeo = origin to callback
-                    locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }
             }
 
@@ -255,8 +260,10 @@ class MainActivity : ComponentActivity() {
         val sinceProcess = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
         Log.i(TAG, "content ready: ${sinceProcess} ms since process start (JS ${jsMillis.toInt()} ms after navigation start)")
         root.post { root.invalidate() }
-        pendingShare?.let { deliverShare(it) }
-        pendingShare = null
+        runOnUiThread {
+            pendingShare?.let { deliverShare(it) }
+            pendingShare = null
+        }
         val openTab = pendingOpenTab
         pendingOpenTab = null
         if (!openTab.isNullOrBlank()) {
@@ -270,10 +277,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        readShare(intent)?.let { share ->
-            if (contentReady) deliverShare(share) else pendingShare = share
-            return
-        }
+        if (receiveShare(intent)) return
         val openTab = intent.getStringExtra(ReminderReceiver.EXTRA_OPEN_TAB)?.takeIf { it.isNotBlank() } ?: return
         if (contentReady) {
             val quoted = JSONObject.quote(openTab)
@@ -285,6 +289,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val shareReader = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** a share (text, GPX file): read in the background, delivered to the page on the main thread. */
+    private fun receiveShare(intent: Intent?): Boolean {
+        val action = intent?.action
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_VIEW) return false
+        shareReader.execute {
+            val share = readShare(intent)
+            runOnUiThread {
+                if (share != null) {
+                    if (contentReady) deliverShare(share) else pendingShare = share
+                }
+            }
+        }
+        return true
+    }
+
+    /** only files other apps hand over (content://) – never file:// paths and never this app's own files */
+    private fun foreignContent(uri: Uri?): Boolean =
+        uri != null && uri.scheme == "content" && uri.authority != "$packageName.files"
+
     /**
      * ACTION_SEND (text or file) / ACTION_VIEW (GPX file) → {kind, text, name}. GPX files are read here
      * (content:// URIs are not reachable from the WebView); size is capped at 5 MB.
@@ -293,11 +318,15 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return null
         val action = intent.action ?: return null
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_VIEW) return null
-        if (action == Intent.ACTION_VIEW && intent.data?.scheme !in setOf("content", "file")) return null
+        if (action == Intent.ACTION_VIEW && !foreignContent(intent.data)) return null
         val out = JSONObject()
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)
         @Suppress("DEPRECATION")
         val stream: Uri? = if (action == Intent.ACTION_SEND) intent.getParcelableExtra(Intent.EXTRA_STREAM) else intent.data
+        if (stream != null && !foreignContent(stream)) {
+            Log.w(TAG, "share: refused ${stream.scheme}://${stream.authority}")
+            return JSONObject().put("kind", "error").put("text", "unsupported file source")
+        }
         if (stream != null) {
             try {
                 var name = ""
@@ -388,7 +417,7 @@ class MainActivity : ComponentActivity() {
                 } catch (e: ActivityNotFoundException) {
                     val fallback = intent.getStringExtra("browser_fallback_url")
                     Log.w(TAG, "app ${intent.`package`} missing, fallback $fallback")
-                    if (!fallback.isNullOrBlank()) openExternal(fallback) else true
+                    if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) openExternal(fallback) else true
                 }
             }
             val uri = Uri.parse(url)

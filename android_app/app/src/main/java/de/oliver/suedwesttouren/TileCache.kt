@@ -54,11 +54,13 @@ class TileCache(context: Context) {
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .build()
-    @Volatile private var writes = 0
+    private val writes = java.util.concurrent.atomic.AtomicInteger()
 
     fun load(request: WebResourceRequest): WebResourceResponse {
         val url = request.url
-        val file = File(dir, (url.host + url.path).replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        val key = (url.host + url.path).replace(Regex("[^A-Za-z0-9._-]"), "_") +
+            (url.encodedQuery?.let { "_q" + Integer.toHexString(it.hashCode()) } ?: "")
+        val file = File(dir, key)
         if (file.length() > 0) {
             file.setLastModified(System.currentTimeMillis())
             return response(file.readBytes())
@@ -73,8 +75,12 @@ class TileCache(context: Context) {
             client.newCall(req).execute().use { resp ->
                 val bytes = resp.body?.bytes() ?: ByteArray(0)
                 if (resp.code != 200 || bytes.isEmpty()) throw java.io.IOException("HTTP ${resp.code}")
-                file.writeBytes(bytes)
-                if (++writes % 100 == 0) trim()
+                // write next to it, then rename: a parallel request never sees half a tile (and a killed app
+                // never leaves one behind that would be served forever)
+                val tmp = File(dir, "$key.${Thread.currentThread().id}.tmp")
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(file)) tmp.delete()
+                if (writes.incrementAndGet() % 100 == 0) trim()
                 response(bytes)
             }
         } catch (e: Exception) {
