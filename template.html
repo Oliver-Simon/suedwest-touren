@@ -2165,10 +2165,13 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .jr-col.zero i { background: var(--surface-2); }
 .jr-col b { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .jr-col span { font-size: 10.5px; color: var(--text-2); white-space: nowrap; }
-.jr-hl { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.jr-hl li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13.5px; line-height: 1.3; }
-.jr-hl li[data-saved-id] { cursor: pointer; }
-.jr-hl li > span:first-child { font-size: 17px; text-align: center; }
+.jr-hl { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.jr-hl li { margin: 0; padding: 0; }
+.jr-hl-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13.5px; line-height: 1.3; width: 100%; padding: 3px 4px; box-sizing: border-box; text-align: left; }
+.jr-hl-btn { background: none; border: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 8px; }
+.jr-hl-btn:hover { background: var(--surface-2); }
+.jr-hl-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; background: var(--surface-2); }
+.jr-hl-row > span:first-child { font-size: 17px; text-align: center; }
 .jr-hl small { display: block; color: var(--text-2); font-size: 12px; }
 .jr-hl b { overflow-wrap: anywhere; }
 .jr-rv-note { margin: 12px 0 0; font-size: 12px; color: var(--text-2); }
@@ -9086,7 +9089,12 @@ function jrReviewHTML(list, yr) {
   }
   // highlights
   const hl = [];
-  const row = (ico, lbl, x, val) => hl.push(`<li${x ? ` data-saved-id="${esc(x.t.id)}"` : ""}><span aria-hidden="true">${ico}</span><span><small>${esc(lbl)}</small><b>${esc(val)}</b></span></li>`);
+  const row = (ico, lbl, x, val) => {
+    const inner = `<span aria-hidden="true">${ico}</span><span><small>${esc(lbl)}</small><b>${esc(val)}</b></span>`;
+    hl.push(x
+      ? `<li><button type="button" class="jr-hl-row jr-hl-btn" data-saved-id="${esc(x.t.id)}">${inner}</button></li>`
+      : `<li><div class="jr-hl-row">${inner}</div></li>`);
+  };
   const when = x => `${tourTitle(x.t)} · ${tlFmtDate(x.d)}`;
   if (st.longest) row("🥾", tDict.jrRvLongest, st.longest.x, `${tourTitle(st.longest.x.t)} · ${tlKm(st.longest.km)} km`);
   if (st.farthest) row("🧭", tDict.jrRvFarthest, st.farthest.x, `${tourTitle(st.farthest.x.t)} · ${tDict.jrRvKmAway(n0(st.farthest.km))}`);
@@ -9178,7 +9186,7 @@ $("#journalView")?.addEventListener("click", e => {
     }
     return;
   }
-  const entry = e.target.closest(".jr-entry[data-saved-id], .jr-hl li[data-saved-id]");
+  const entry = e.target.closest(".jr-entry[data-saved-id], .jr-hl button[data-saved-id]");
   if (entry) openTour(entry.dataset.savedId);
 });
 $("#journalView")?.addEventListener("toggle", e => {
