@@ -56,10 +56,17 @@ def dur_min(segs: list[dict[str, Any]]) -> int:
     return diff
 
 
+def dep_key(s: list[dict[str, Any]]) -> int:
+    """departure in minutes; after midnight (before 04:00) counts as +24 h, like planer/appdata.py"""
+    m = parse_hhmm(s[0].get("dep")) if s else 0
+    return m + 1440 if 0 <= m < 240 else m
+
+
 def dedupe_and_sort_alts(
     alts: list[Any],
     main: list[dict[str, Any]] | None = None,
     max_alts: int = 8,
+    keep: list[list[dict[str, Any]]] | None = None,
 ) -> list[list[dict[str, Any]]]:
     """Deduplicate by (dep, arr, ride_lines) and sort strictly ascending by dep."""
     raw_list: list[list[dict[str, Any]]] = []
@@ -75,7 +82,7 @@ def dedupe_and_sort_alts(
     seen: set[tuple[Any, ...]] = set()
     unique: list[list[dict[str, Any]]] = []
     # Sort first by departure time, then by duration (shortest wins on exact tie)
-    raw_list.sort(key=lambda s: (parse_hhmm(s[0].get("dep")), dur_min(s)))
+    raw_list.sort(key=lambda s: (dep_key(s), dur_min(s)))
     for s in raw_list:
         sig = alt_sig(s)
         if sig in seen:
@@ -93,11 +100,18 @@ def dedupe_and_sort_alts(
         if main and main_sig:
             kept.append(main)
             kept_sigs.add(main_sig)
+        for k in keep or []:                     # protected (e.g. the last safe return): always kept
+            ks = alt_sig(segs_of(k) or k)
+            if ks not in kept_sigs:
+                match = next((s for s in unique if alt_sig(s) == ks), None)
+                if match is not None:
+                    kept.append(match)
+                    kept_sigs.add(ks)
         for s in unique:
             sig = alt_sig(s)
             if sig in kept_sigs:
                 continue
-            dep_h = parse_hhmm(s[0].get("dep")) // 90
+            dep_h = dep_key(s) // 90
             if dep_h not in buckets:
                 buckets[dep_h] = s
         for _, s in sorted(buckets.items()):
@@ -114,7 +128,7 @@ def dedupe_and_sort_alts(
             if sig not in kept_sigs:
                 kept.append(s)
                 kept_sigs.add(sig)
-        unique = sorted(kept, key=lambda s: parse_hhmm(s[0].get("dep")))
+        unique = sorted(kept, key=dep_key)
 
     return unique
 

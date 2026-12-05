@@ -61,9 +61,11 @@ def key_of(s):
 
 
 def utc_of(date, hhmm, minus=3):
-    h, m = map(int, hhmm.split(":"))
-    total = h * 60 + m - 60 - minus          # CET (UTC+1) in late November
-    return f"{date}T{max(0, total) // 60:02d}:{max(0, total) % 60:02d}:00Z"
+    """Berlin time `minus` minutes earlier → UTC (winter +1 h, summer +2 h; 00:01 becomes the evening before)"""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    d = _dt.datetime.fromisoformat(f"{date}T{hhmm}:00").replace(tzinfo=ZoneInfo("Europe/Berlin")) - _dt.timedelta(minutes=minus)
+    return d.astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:00Z")
 
 
 def main():

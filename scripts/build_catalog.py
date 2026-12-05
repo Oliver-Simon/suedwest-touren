@@ -41,7 +41,7 @@ DATA_DIR = BASE_DIR / "data"
 MAPY_DIR = DATA_DIR / "mapy"
 CACHE_DIR = BASE_DIR / "cache" / "stops_lookup"
 
-USER_AGENT = "suedwest-touren-planner/1.0 (oliver.simon@stud.h-da.de)"
+USER_AGENT = "suedwest-touren-planner/1.0 (+https://oliver-simon.github.io/suedwest-touren/)"
 MIN_REQUEST_DELAY_S = 1.15
 
 GPX_NS = {"g": "http://www.topografix.com/GPX/1/1"}

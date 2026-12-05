@@ -45,7 +45,7 @@ CREDITS_PATH = IMG_SRC_DIR / "credits.json"
 CACHE_DIR = BASE_DIR / "cache" / "wikimedia"
 ORIGINALS_DIR = CACHE_DIR / "originals"
 
-USER_AGENT = "suedwest-touren-planner/1.0 (oliver.simon@stud.h-da.de)"
+USER_AGENT = "suedwest-touren-planner/1.0 (+https://oliver-simon.github.io/suedwest-touren/)"
 MIN_DELAY_S = 2.2
 DE_WP_API = "https://de.wikipedia.org/w/api.php"
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"

@@ -71,7 +71,7 @@ OUT_NOTES_PATH = DATA_DIR / "routing_notes.json"
 CACHE_DIR = ROOT_DIR / "cache" / "routing"
 STOPS_LOOKUP_CACHE_DIR = ROOT_DIR / "cache" / "stops_lookup"
 
-USER_AGENT = "suedwest-touren-planner/1.0 (oliver.simon@stud.h-da.de)"
+USER_AGENT = "suedwest-touren-planner/1.0 (+https://oliver-simon.github.io/suedwest-touren/)"
 BERLIN_TZ = ZoneInfo("Europe/Berlin")
 
 DAYS = {
@@ -82,7 +82,7 @@ DAYS = {
 
 BASES = {
     "jugenheim": {
-        "name": "Jugenheim, Bickenbacher Straße 24g",
+        "name": "Jugenheim Bickenbacher Straße",
         "stopName": "Jugenheim Bickenbacher Straße, Seeheim-Jugenheim",
         "lat": 49.753891,
         "lon": 8.629438,
@@ -225,6 +225,12 @@ def convert_geom_to_poly5(points_str: str, precision: int, fallback_coords: list
 # ---------------------------------------------------------------------------
 
 
+def berlin_to_utc(day_date: str, hhmm: str) -> str:
+    """'2026-07-04', '06:00' (Berlin) → '2026-07-04T04:00:00Z'"""
+    d = dt.datetime.fromisoformat(f"{day_date}T{hhmm}:00").replace(tzinfo=BERLIN_TZ)
+    return d.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def iso_to_berlin(iso_str: str) -> tuple[str, str, dt.datetime]:
     """Convert UTC/ISO timestamp to ('HH:MM', 'YYYY-MM-DDTHH:MM:SS+01:00', dt_berlin)."""
     d = dt.datetime.fromisoformat(iso_str.replace("Z", "+00:00")).astimezone(BERLIN_TZ)
@@ -252,11 +258,11 @@ def is_jugenheim_stop(st: dict[str, Any] | None) -> bool:
     if b in ("de:06432:24355", "de:06432:1058"):
         return True
     nm = str(st.get("name") or "")
-    if "Bickenbach" in nm or "Jugenheim" in nm:
-        return True
+    named = "Bickenbach" in nm or "Jugenheim" in nm   # also Jugenheim in Rheinhessen, Bickenbach im Hunsrück
     if st.get("lat") is not None and st.get("lon") is not None:
-        return haversine_m(float(st["lat"]), float(st["lon"]), 49.753891, 8.629438) <= 800.0
-    return False
+        d = haversine_m(float(st["lat"]), float(st["lon"]), 49.753891, 8.629438)
+        return d <= 800.0 or (named and d <= 2500.0)
+    return named
 
 
 def is_karlsruhe_stop(st: dict[str, Any] | None) -> bool:
@@ -361,6 +367,7 @@ class DualEngineRouter:
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.stop_meta_by_dhid = stop_meta_by_dhid
+        self.net_errors = 0                      # failed requests: their (empty) answers are never cached
 
         self.transitous_sess = self._make_session()
         self.vrn_sess = self._make_session()
@@ -441,7 +448,7 @@ class DualEngineRouter:
             "dhid": dhid,
             "ibnr": ibnr,
             "remoteId": remote_id,
-            "platform": platform or "1",
+            "platform": platform or "",
         }
 
     def find_nearest_stop(
@@ -475,7 +482,8 @@ class DualEngineRouter:
                 raw = r.json()
                 stops_data = raw if isinstance(raw, list) else []
             except Exception:
-                stops_data = []
+                self.net_errors += 1
+                return None                      # not cached: a timeout / 429 must not mark the place as stop-less
             try:
                 fd, tmp = tempfile.mkstemp(dir=str(STOPS_LOOKUP_CACHE_DIR), suffix=".tmp")
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -535,7 +543,7 @@ class DualEngineRouter:
                 pass
         # Also accept cached v2 entry with standard search_window (43200 / 57600) if already downloaded
         for alt_sw in (57600, 43200, 36000):
-            if alt_sw == search_window:
+            if alt_sw <= search_window:          # a narrower cached window would cut off later connections
                 continue
             alt_key = f"transitous_v2|{from_place}|{to_place}|{time_utc}|{alt_sw}|{int(use_coords_allowance)}"
             alt_h = hashlib.sha256(alt_key.encode("utf-8")).hexdigest()[:24]
@@ -570,7 +578,8 @@ class DualEngineRouter:
                     leg.pop("steps", None)
                     leg.pop("alternatives", None)
         except Exception:
-            itins = []
+            self.net_errors += 1
+            return []                            # not cached (see above)
 
         fd, tmp = tempfile.mkstemp(dir=str(self.cache_dir), suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -613,7 +622,8 @@ class DualEngineRouter:
             r.raise_for_status()
             journeys = r.json().get("journeys") or []
         except Exception:
-            journeys = []
+            self.net_errors += 1
+            return []                            # not cached (see above)
 
         fd, tmp = tempfile.mkstemp(dir=str(self.cache_dir), suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -644,7 +654,7 @@ class DualEngineRouter:
 
             dep_hm, dep_berlin, dep_dt = iso_to_berlin(st_iso)
             arr_hm, arr_berlin, arr_dt = iso_to_berlin(et_iso)
-            # Filter out itineraries that start on a completely different date (unless post-midnight return < 01:30)
+            # Itineraries that start on another date are dropped – also returns after midnight (not offered)
             if idx == 0:
                 if dep_berlin[:10] != day_date:
                     return None
@@ -719,7 +729,7 @@ class DualEngineRouter:
                         "name": ist.get("name") or "",
                         "arr": a_hm,
                         "dep": d_hm,
-                        "platform": extract_platform(ist) or "1",
+                        "platform": extract_platform(ist) or "",
                         "lat": round(float(ist.get("lat") or fr_lat), 6),
                         "lon": round(float(ist.get("lon") or fr_lon), 6),
                     }
@@ -855,7 +865,7 @@ class DualEngineRouter:
                         "name": ist.get("name") or "",
                         "arr": a_hm,
                         "dep": d_hm,
-                        "platform": extract_platform(ist) or "1",
+                        "platform": extract_platform(ist) or "",
                         "lat": round(float(ic[0]), 6),
                         "lon": round(float(ic[1]), 6),
                     }
@@ -943,6 +953,7 @@ class DualEngineRouter:
             f"parsed_v1|{dhid_base(orig_stop)}|{dhid_base(dest_stop)}|{day_date}|{int(is_outbound)}".encode("utf-8")
         ).hexdigest()[:24]
         p_path = self.cache_dir / f"p_{p_key}.json"
+        errors_before = self.net_errors
         if p_path.exists():
             try:
                 cached_segs = json.loads(p_path.read_text(encoding="utf-8"))
@@ -955,8 +966,8 @@ class DualEngineRouter:
             except Exception:
                 pass
 
-        # Outbound searches from 06:00 Berlin (05:00 UTC); return searches from 09:00 Berlin (08:00 UTC)
-        start_utc = f"{day_date}T05:00:00Z" if is_outbound else f"{day_date}T08:00:00Z"
+        # Outbound searches from 06:00 Berlin, return searches from 09:00 Berlin (UTC+1 in winter, +2 in summer)
+        start_utc = berlin_to_utc(day_date, "06:00" if is_outbound else "09:00")
         sw = 36000 if is_outbound else 46800
 
         fp = orig_stop.get("transitousId") or orig_stop.get("dhid")
@@ -1012,6 +1023,8 @@ class DualEngineRouter:
                 for sub in seg.get("legs") or []:
                     idx_p = sub.get("p", 0)
                     sub["p5"] = self.polys[idx_p] if 0 <= idx_p < len(self.polys) else ""
+        if self.net_errors != errors_before:     # built from incomplete answers: use it, but ask again next run
+            return res
         try:
             fd, tmp = tempfile.mkstemp(dir=str(self.cache_dir), suffix=".tmp")
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -1188,6 +1201,7 @@ def build_plan_for_slot(
 
     # Ensure every f in alts_fwd has at least one compatible return in alts_rev!
     needed_rets: list[list[dict[str, Any]]] = [copy.deepcopy(main_rev), copy.deepcopy(lsr_segs)]
+    required_rets: list[list[dict[str, Any]]] = [needed_rets[1]]   # never cut away when capping
     for af in alts_fwd:
         # Find best return for af
         best_r_for_af = None
@@ -1198,10 +1212,11 @@ def build_plan_for_slot(
                 break
         if best_r_for_af:
             needed_rets.append(copy.deepcopy(best_r_for_af))
+            required_rets.append(needed_rets[-1])
     for _, r in compat_for_main:
         needed_rets.append(copy.deepcopy(r))
 
-    alts_rev = dedupe_and_sort_alts(needed_rets, main=main_rev, max_alts=8)
+    alts_rev = dedupe_and_sort_alts(needed_rets, main=main_rev, max_alts=8, keep=required_rets)
 
     lsr_obj = {
         "dep": lsr_segs[0]["dep"],

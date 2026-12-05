@@ -77,7 +77,9 @@ def parse_hhmm(val: Any) -> int | None:
     return int(m.group(1)) * 60 + int(m.group(2))
 
 
-def minutes_diff(dep: str, arr: str, dep_iso: str | None = None, arr_iso: str | None = None) -> int:
+def minutes_diff(dep: str, arr: str, dep_iso: str | None = None, arr_iso: str | None = None, wrap: bool = True) -> int:
+    """minutes from dep to arr. wrap: a ride over midnight (23:50 → 00:10 = 20). Without wrap (gaps between two
+    rides, the stay): both times on one scale (before 04:00 = +24 h), so a departure before the arrival stays negative."""
     if dep_iso and arr_iso:
         try:
             d0 = dt.datetime.fromisoformat(dep_iso.replace("Z", "+00:00"))
@@ -89,6 +91,8 @@ def minutes_diff(dep: str, arr: str, dep_iso: str | None = None, arr_iso: str | 
     m1 = parse_hhmm(arr)
     if m0 is None or m1 is None:
         raise ValueError(f"Invalid time pair: dep={dep!r}, arr={arr!r}")
+    if not wrap:
+        return (m1 + 1440 if m1 < 240 else m1) - (m0 + 1440 if m0 < 240 else m0)
     diff = m1 - m0
     if diff < 0:
         diff += 1440
@@ -169,7 +173,7 @@ def compute_transfers(segs: list[dict[str, Any]]) -> list[tuple[dict[str, Any], 
         dep_t = next_r.get("dep", "")
         if not arr_t or not dep_t:
             continue
-        gap = minutes_diff(arr_t, dep_t, prev_r.get("arrIso"), next_r.get("depIso"))
+        gap = minutes_diff(arr_t, dep_t, prev_r.get("arrIso"), next_r.get("depIso"), wrap=False)
         hub = (next_r.get("from") or {}).get("name") or (prev_r.get("to") or {}).get("name") or ""
         out.append((prev_r, next_r, gap, hub))
     return out
@@ -193,7 +197,7 @@ def compute_hike_stay(fwd_segs: list[dict[str, Any]], rev_segs: list[dict[str, A
     dep_t = dep_seg.get("dep")
     if not arr_t or not dep_t:
         return None
-    return minutes_diff(arr_t, dep_t, arr_seg.get("arrIso"), dep_seg.get("depIso"))
+    return minutes_diff(arr_t, dep_t, arr_seg.get("arrIso"), dep_seg.get("depIso"), wrap=False)
 
 
 def seg_is_ruftaxi_text(seg: dict[str, Any]) -> bool:
