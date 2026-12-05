@@ -2779,7 +2779,7 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .tlr-acts { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; flex-wrap: wrap; }
 /* reconstructed day from the Timeline: legs with line, stops, times */
 .rc-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 8px; min-width: 0; }
-.rc-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; line-height: 1; padding: 4px 7px; border-radius: 6px; color: #fff; background: var(--c, #0F4C5C); white-space: nowrap; }
+.rc-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; line-height: 1; padding: 4px 7px; border-radius: 6px; color: #fff; background: var(--c, #0F4C5C); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .rc-chip.place { background: var(--surface-2); color: var(--text); font-weight: 600; border: 1px solid var(--border); }
 .rc-chip.more { background: transparent; color: var(--text-2); padding: 4px 2px; }
 .tlr-more { margin-top: 6px; }
@@ -2818,9 +2818,13 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .jr-mode-bar { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
 .jr-mode-bar i { display: block; height: 100%; border-radius: 5px; background: var(--c, var(--accent)); min-width: 3px; }
 .jr-mode b { font-variant-numeric: tabular-nums; font-size: 12.5px; }
-.jr-toplines { display: flex; flex-wrap: wrap; gap: 6px; }
-.jr-toplines .rc-chip b { margin-left: 4px; font-variant-numeric: tabular-nums; opacity: .85; }
-.jr-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; align-items: end; height: 92px; }
+.jr-toplines { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.jr-toplines .rc-chip { max-width: 100%; min-width: 0; overflow: hidden; }
+.jr-toplines .jr-line-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.jr-toplines .rc-chip b { flex: 0 0 auto; margin-left: 4px; font-variant-numeric: tabular-nums; opacity: .85; }
+.jr-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; align-items: end; height: 92px; max-width: 100%; overflow-x: auto; }
+.jr-cols.jr-cols-yr { grid-auto-columns: minmax(24px, 1fr); }
+.jr-cols.jr-cols-yr4 { grid-auto-columns: minmax(36px, 1fr); }
 .jr-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; gap: 3px; }
 .jr-col i { display: block; width: 100%; max-width: 26px; border-radius: 4px 4px 2px 2px; background: var(--accent); min-height: 2px; }
 .jr-col.zero i { background: var(--surface-2); }
@@ -9795,14 +9799,18 @@ function jrReviewHTML(list, yr, idx) {
   // most used lines
   const top = Object.entries(st.lines).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).slice(0, 8);
   const lines = top.length ? `<h3>${esc(tDict.jrRvLines)}</h3><div class="jr-toplines">${top.map(([l, v]) =>
-    `<span class="rc-chip" style="--c:${rcCol(v.m)}">${tlModeIco(v.m)} ${esc(l)}<b>${esc(tDict.jrRvTimes(v.n))}</b></span>`).join("")}</div>` : "";
+    `<span class="rc-chip" style="--c:${rcCol(v.m)}">${tlModeIco(v.m)} <span class="jr-line-name">${esc(l)}</span><b>${esc(tDict.jrRvTimes(v.n))}</b></span>`).join("")}</div>` : "";
   // months (one year) or years (all)
   let cols;
   if (yr === "all") {
-    const ys = Object.keys(st.years).sort();
-    const all = ys.length ? Array.from({length: Number(ys[ys.length - 1]) - Number(ys[0]) + 1}, (_, i) => String(Number(ys[0]) + i)) : [];
+    const ys = Object.keys(st.years).sort((a, b) => Number(a) - Number(b));
+    const minY = ys.length ? Number(ys[0]) : 0;
+    const maxY = ys.length ? Number(ys[ys.length - 1]) : 0;
+    const span = maxY - minY + 1;
+    const all = ys.length ? (span > 20 ? ys : Array.from({length: span}, (_, i) => String(minY + i))) : [];
+    const fullYear = ys.length > 0 && Math.floor(minY / 100) !== Math.floor(maxY / 100);
     const mx = Math.max(1, ...all.map(y => st.years[y] || 0));
-    cols = `<h3>${esc(tDict.jrRvYears)}</h3><div class="jr-cols">${all.map(y => { const v = st.years[y] || 0; return `<div class="jr-col${v ? "" : " zero"}"><b>${v || ""}</b><i style="height:${Math.round(v / mx * 64)}px"></i><span>${esc(y.slice(2))}</span></div>`; }).join("")}</div>`;
+    cols = `<h3>${esc(tDict.jrRvYears)}</h3><div class="jr-cols ${fullYear ? "jr-cols-yr4" : "jr-cols-yr"}">${all.map(y => { const v = st.years[y] || 0; const lbl = fullYear ? y : y.slice(2); return `<div class="jr-col${v ? "" : " zero"}"><b>${v || ""}</b><i style="height:${Math.round(v / mx * 64)}px"></i><span>${esc(lbl)}</span></div>`; }).join("")}</div>`;
   } else {
     const mx = Math.max(1, ...st.months);
     cols = `<h3>${esc(tDict.jrRvMonths)}</h3><div class="jr-cols">${st.months.map((v, m) => `<div class="jr-col${v ? "" : " zero"}"><b>${v || ""}</b><i style="height:${Math.round(v / mx * 64)}px"></i><span>${esc(new Date(2026, m, 15).toLocaleDateString(loc, {month: "narrow"}))}</span></div>`).join("")}</div>`;
