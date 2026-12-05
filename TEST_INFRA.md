@@ -47,7 +47,7 @@ This document defines the requirement-driven, **opaque-box** End-to-End (E2E) te
     ├── test_tier1_coverage.py      # 125 Feature Coverage tests (T1-001 .. T1-125)
     ├── test_tier2_boundaries.py    # 125 Boundary & Corner-Case tests (T2-001 .. T2-125)
     ├── test_tier3_pairwise.py      #  26 Cross-Feature Pairwise tests (T3-001 .. T3-026)
-    ├── test_tier4_scenarios.py     #  13 Real-World E2E Scenario tests (T4-001 .. T4-013)
+    ├── test_tier4_scenarios.py     #  17 Real-World E2E Scenario tests (T4-001 .. T4-017, T4-014..017: Jahresrückblick im Tagebuch)
     └── run_e2e.py                  # Unified progressive CLI (--tier, --target, --list, --self-check, --json-report, --fail-fast)
 ```
 
@@ -60,7 +60,7 @@ This document defines the requirement-driven, **opaque-box** End-to-End (E2E) te
 | **Tier 1** | Feature Coverage | `>= 5 * N = 125` | **125** (`T1-001..T1-125`) | 5 positive/contract tests per feature `F01..F25` |
 | **Tier 2** | Boundary & Corner Cases | `>= 5 * N = 125` | **125** (`T2-001..T2-125`) | 5 edge/boundary/negative/encoding tests per feature `F01..F25` |
 | **Tier 3** | Cross-Feature Pairwise | `>= N = 25` | **26** (`T3-001..T3-026`) | Pairwise interactions across switcher, modal, timeline, map, filters, i18n, dark mode, offline, exports |
-| **Tier 4** | Real-World Scenarios | `>= max(5, N // 2) = 12` | **13** (`T4-001..T4-013`) | Full multi-step user journeys from startup through GPX/deep-links/offline/live GitHub Pages |
+| **Tier 4** | Real-World Scenarios | `>= max(5, N // 2) = 12` | **17** (`T4-001..T4-017`) | Full multi-step user journeys from startup through GPX/deep-links/offline/live GitHub Pages |
 | **Total** | | `>= 288` | **289** | **100% of R1–R5 features `F01..F25` covered** |
 
 ### Feature Matrix (`F01..F25`)

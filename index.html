@@ -2802,6 +2802,37 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .rc-foot { margin: 8px 0 0; font-size: 11.5px; color: var(--text-2); }
 .rc-box .rc-day + .rc-day { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
 .jr-lines { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+/* year in review (Tagebuch) */
+.jr-review { margin: 0 0 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.jr-review > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 12px 14px; font-weight: 700; font-size: 15px; }
+.jr-review > summary::-webkit-details-marker { display: none; }
+.jr-review > summary::after { content: "›"; margin-left: auto; font-size: 20px; color: var(--text-2); transition: transform .15s; }
+.jr-review[open] > summary::after { transform: rotate(90deg); }
+.jr-review > summary small { font-weight: 500; color: var(--text-2); font-size: 12.5px; }
+.jr-rv { padding: 0 14px 14px; min-width: 0; }
+.jr-rv h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin: 16px 0 8px; }
+.jr-rv .jr-stats { margin-bottom: 4px; }
+.jr-modes { display: grid; gap: 7px; }
+.jr-mode { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+.jr-mode-lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jr-mode-bar { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.jr-mode-bar i { display: block; height: 100%; border-radius: 5px; background: var(--c, var(--accent)); min-width: 3px; }
+.jr-mode b { font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.jr-toplines { display: flex; flex-wrap: wrap; gap: 6px; }
+.jr-toplines .rc-chip b { margin-left: 4px; font-variant-numeric: tabular-nums; opacity: .85; }
+.jr-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; align-items: end; height: 92px; }
+.jr-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; gap: 3px; }
+.jr-col i { display: block; width: 100%; max-width: 26px; border-radius: 4px 4px 2px 2px; background: var(--accent); min-height: 2px; }
+.jr-col.zero i { background: var(--surface-2); }
+.jr-col b { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.jr-col span { font-size: 10.5px; color: var(--text-2); white-space: nowrap; }
+.jr-hl { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.jr-hl li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13.5px; line-height: 1.3; }
+.jr-hl li[data-saved-id] { cursor: pointer; }
+.jr-hl li > span:first-child { font-size: 17px; text-align: center; }
+.jr-hl small { display: block; color: var(--text-2); font-size: 12px; }
+.jr-hl b { overflow-wrap: anywhere; }
+.jr-rv-note { margin: 12px 0 0; font-size: 12px; color: var(--text-2); }
 .jr-lines .rc-chip { font-size: 10.5px; padding: 3px 5px; }
 .tlr-acts .act { padding: 8px 12px; font-size: 13px; }
 .tl-foot { margin: 22px 0 8px; color: var(--text-2); font-size: 12.5px; }
@@ -3844,6 +3875,31 @@ const I18N = {
     jrAll: "Alle",
     jrNoDate: "Ohne Datum",
     jrNoDateNote: n => `+ ${n} ohne Datum – unter „Alle“`,
+    jrReview: y => `Jahresrückblick ${y}`,
+    jrReviewAll: "Alle Jahre im Rückblick",
+    jrReviewSub: (n, d) => `${n} ${n === 1 ? "Tour" : "Touren"} an ${d} ${d === 1 ? "Tag" : "Tagen"}`,
+    jrRvDays: "Ausflugs\u00ADtage",
+    jrRvTransit: "km Bus & Bahn",
+    jrRvCar: "km Auto",
+    jrRvWalk: "km zu Fuß",
+    jrRvModes: "So warst du unterwegs",
+    jrRvLines: "Deine Linien",
+    jrRvMonths: "Nach Monaten",
+    jrRvYears: "Nach Jahren",
+    jrRvHigh: "Höhepunkte",
+    jrRvFirst: "Erste Tour",
+    jrRvLast: "Letzte Tour",
+    jrRvLongest: "Längster Weg zu Fuß",
+    jrRvFarthest: "Am weitesten weg",
+    jrRvRegion: "Lieblingsregion",
+    jrRvWeekday: "Lieblingstag",
+    jrRvNew: "Zum ersten Mal gemacht",
+    jrRvNewOf: (n, all) => `${n} von ${all} ${all === 1 ? "Tour" : "Touren"}`,
+    jrRvKmAway: km => `${km} km Luftlinie von zu Hause`,
+    jrRvTimes: n => `${n}-mal`,
+    jrRvNote: (a, b) => `Verkehrsmittel und Linien aus deiner Zeitachse (${a} von ${b} Tagen).`,
+    jrRvNoLegs: "Verkehrsmittel und Linien erscheinen, sobald Tage aus deiner Zeitachse im Tagebuch stehen.",
+    jrMode: {train: "Zug & S-Bahn", tram: "Tram & U-Bahn", bus: "Bus", ferry: "Fähre", car: "Auto", bike: "Rad", walk: "zu Fuß"},
     jrEmptyTitle: "Noch keine gemachten Touren",
     jrEmptyBody: "Markiere eine Tour auf ihrer Seite mit ✓ als gemacht – oder lade deine Google-Zeitachse, dann erscheinen deine Touren hier mit Datum.",
     jrFromTl: "Zeitachse",
@@ -4223,6 +4279,31 @@ const I18N = {
     jrAll: "All",
     jrNoDate: "No date",
     jrNoDateNote: n => `+ ${n} without a date – under “All”`,
+    jrReview: y => `${y} in review`,
+    jrReviewAll: "All years in review",
+    jrReviewSub: (n, d) => `${n} ${n === 1 ? "tour" : "tours"} on ${d} ${d === 1 ? "day" : "days"}`,
+    jrRvDays: "days out",
+    jrRvTransit: "km bus & train",
+    jrRvCar: "km by car",
+    jrRvWalk: "km on foot",
+    jrRvModes: "How you travelled",
+    jrRvLines: "Your lines",
+    jrRvMonths: "By month",
+    jrRvYears: "By year",
+    jrRvHigh: "Highlights",
+    jrRvFirst: "First outing",
+    jrRvLast: "Latest outing",
+    jrRvLongest: "Longest walk",
+    jrRvFarthest: "Farthest away",
+    jrRvRegion: "Favourite region",
+    jrRvWeekday: "Favourite day",
+    jrRvNew: "Done for the first time",
+    jrRvNewOf: (n, all) => `${n} of ${all} ${all === 1 ? "tour" : "tours"}`,
+    jrRvKmAway: km => `${km} km from home as the crow flies`,
+    jrRvTimes: n => `${n}×`,
+    jrRvNote: (a, b) => `Modes and lines from your Timeline (${a} of ${b} days).`,
+    jrRvNoLegs: "Modes and lines appear once days from your Timeline are in the diary.",
+    jrMode: {train: "Train & S-Bahn", tram: "Tram & metro", bus: "Bus", ferry: "Ferry", car: "Car", bike: "Bike", walk: "On foot"},
     jrEmptyTitle: "No tours done yet",
     jrEmptyBody: "Mark a tour as done with ✓ on its page – or load your Google Timeline, and your tours will show up here with their dates.",
     jrFromTl: "Timeline",
@@ -4666,6 +4747,7 @@ let state = {
   tlOpen: false,
   tlFilter: "pending",
   jrYear: null,
+  jrReviewOpen: false,
   sharedTrips: loadSharedTrips(),
   hideDone: store.get("hideDone", false) === true,
   activeTrip: loadValidActiveTrip(),
@@ -9546,6 +9628,111 @@ function jrEntryHTML(x) {
     </div>
   </li>`;
 }
+/* ---------- year in review: numbers from the diary and the reconstructed days (Timeline) ---------- */
+const JR_MODE_GROUP = {rb: "train", re: "train", ice: "train", sbahn: "train", tram: "tram", subway: "tram", bus: "bus", ferry: "ferry", car: "car", bike: "bike"};
+const JR_GROUP_COL = {train: "rb", tram: "tram", bus: "bus", ferry: "ferry", car: "car", bike: "bike", walk: "walk"};
+function jrYearStats(list) {
+  const dated = list.filter(x => x.d);
+  const base = getBaseInfo(state.base);
+  const st = {tours: list.length, days: new Set(dated.map(x => x.d)).size, km: {}, lines: {}, months: Array(12).fill(0), years: {},
+    legDays: 0, longest: null, farthest: null, first: null, last: null, regions: {}, weekdays: Array(7).fill(0), firstTime: 0};
+  const seenLegs = new Set();
+  const legDays = new Set();
+  for (const x of dated) {
+    const t = x.t;
+    const legs = tlLegsFor(t.id, x.d);
+    let walk = 0;
+    if (legs.length) {
+      legDays.add(x.d);
+      walk = legs.reduce((a, lg) => a + (lg.m === "stay" ? Number(lg.walkKm) || 0 : lg.m === "walk" ? Number(lg.km) || 0 : 0), 0);
+      // the same day shown for two tours (a catalog tour and its own trip) counts once
+      const key = x.d + JSON.stringify(legs.map(lg => [lg.m, lg.t0, lg.km]));
+      if (!seenLegs.has(key)) {
+        seenLegs.add(key);
+        for (const lg of legs) {
+          const g = JR_MODE_GROUP[lg.m];
+          if (g) st.km[g] = (st.km[g] || 0) + (Number(lg.km) || 0);
+          if (lg.line && g && g !== "car" && g !== "bike") {
+            st.lines[lg.line] = st.lines[lg.line] || {n: 0, m: lg.m};
+            st.lines[lg.line].n++;
+          }
+        }
+        st.km.walk = (st.km.walk || 0) + walk;
+      }
+    } else {
+      walk = Number(t.hike?.distKm) || 0;
+      st.km.walk = (st.km.walk || 0) + walk;
+    }
+    const dt = new Date(`${x.d}T12:00:00`);
+    st.months[dt.getMonth()]++;
+    st.years[x.d.slice(0, 4)] = (st.years[x.d.slice(0, 4)] || 0) + 1;
+    st.weekdays[dt.getDay()]++;
+    const reg = t.region || "weitere";
+    st.regions[reg] = (st.regions[reg] || 0) + 1;
+    if (walk > 0 && (!st.longest || walk > st.longest.km)) st.longest = {x, km: walk};
+    // farthest point of the day: stops of the tour (round trips start and end at home), the track, the stations you used
+    const pts = [t.transit?.startStop, t.transit?.endStop, ...(t.transit?.vias || [])].filter(p => p && p.lat != null).map(p => [Number(p.lat), Number(p.lon)])
+      .concat([t.hike?.startCoord, t.hike?.endCoord].filter(c => Array.isArray(c) && c.length === 2))
+      .concat(legs.flatMap(lg => [lg.fp, lg.tp]).filter(c => Array.isArray(c) && c.length === 2));
+    const away = Math.max(0, ...pts.map(c => haversineM([base.lat, base.lon], c))) / 1000;
+    if (away > 0 && (!st.farthest || away > st.farthest.km)) st.farthest = {x, km: away};
+    if (!st.first || x.d < st.first.d) st.first = x;
+    if (!st.last || x.d > st.last.d) st.last = x;
+    if (doneDates(t.id).slice(-1)[0] === x.d) st.firstTime++;      // the oldest date of this tour is this one
+  }
+  st.legDays = legDays.size;
+  return st;
+}
+function jrReviewHTML(list, yr) {
+  const tDict = T();
+  const st = jrYearStats(list);
+  if (!st.days) return "";
+  const loc = state.lang === "en" ? "en-GB" : "de-DE";
+  const n0 = v => Math.round(v).toLocaleString(loc);
+  const tile = (v, l) => `<div class="jr-stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
+  const transit = ["train", "tram", "bus", "ferry"].reduce((a, g) => a + (st.km[g] || 0), 0);
+  const tiles = `<div class="jr-stats">${tile(st.days, tDict.jrRvDays)}${tile(n0(transit), tDict.jrRvTransit)}${tile(n0(st.km.car || 0), tDict.jrRvCar)}${tile(n0(st.km.walk || 0), tDict.jrRvWalk)}</div>`;
+  // modes as bars (km)
+  const groups = ["train", "bus", "tram", "ferry", "car", "bike", "walk"].filter(g => (st.km[g] || 0) >= 0.5);
+  const maxKm = Math.max(1, ...groups.map(g => st.km[g]));
+  const modes = st.legDays && groups.length ? `<h3>${esc(tDict.jrRvModes)}</h3><div class="jr-modes">${groups.map(g =>
+    `<div class="jr-mode" style="--c:${rcCol(JR_GROUP_COL[g])}"><span class="jr-mode-lbl">${TL_MODE_ICO[JR_GROUP_COL[g]] || "🥾"} ${esc(tDict.jrMode[g])}</span><span class="jr-mode-bar"><i style="width:${Math.max(2, Math.round(st.km[g] / maxKm * 100))}%"></i></span><b>${esc(n0(st.km[g]))} km</b></div>`).join("")}</div>` : "";
+  // most used lines
+  const top = Object.entries(st.lines).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).slice(0, 8);
+  const lines = top.length ? `<h3>${esc(tDict.jrRvLines)}</h3><div class="jr-toplines">${top.map(([l, v]) =>
+    `<span class="rc-chip" style="--c:${rcCol(v.m)}">${TL_MODE_ICO[v.m] || ""} ${esc(l)}<b>${esc(tDict.jrRvTimes(v.n))}</b></span>`).join("")}</div>` : "";
+  // months (one year) or years (all)
+  let cols;
+  if (yr === "all") {
+    const ys = Object.keys(st.years).sort();
+    const all = ys.length ? Array.from({length: Number(ys[ys.length - 1]) - Number(ys[0]) + 1}, (_, i) => String(Number(ys[0]) + i)) : [];
+    const mx = Math.max(1, ...all.map(y => st.years[y] || 0));
+    cols = `<h3>${esc(tDict.jrRvYears)}</h3><div class="jr-cols">${all.map(y => { const v = st.years[y] || 0; return `<div class="jr-col${v ? "" : " zero"}"><b>${v || ""}</b><i style="height:${Math.round(v / mx * 64)}px"></i><span>${esc(y.slice(2))}</span></div>`; }).join("")}</div>`;
+  } else {
+    const mx = Math.max(1, ...st.months);
+    cols = `<h3>${esc(tDict.jrRvMonths)}</h3><div class="jr-cols">${st.months.map((v, m) => `<div class="jr-col${v ? "" : " zero"}"><b>${v || ""}</b><i style="height:${Math.round(v / mx * 64)}px"></i><span>${esc(new Date(2026, m, 15).toLocaleDateString(loc, {month: "narrow"}))}</span></div>`).join("")}</div>`;
+  }
+  // highlights
+  const hl = [];
+  const row = (ico, lbl, x, val) => hl.push(`<li${x ? ` data-saved-id="${esc(x.t.id)}"` : ""}><span aria-hidden="true">${ico}</span><span><small>${esc(lbl)}</small><b>${esc(val)}</b></span></li>`);
+  const when = x => `${tourTitle(x.t)} · ${tlFmtDate(x.d)}`;
+  if (st.longest) row("🥾", tDict.jrRvLongest, st.longest.x, `${tourTitle(st.longest.x.t)} · ${tlKm(st.longest.km)} km`);
+  if (st.farthest) row("🧭", tDict.jrRvFarthest, st.farthest.x, `${tourTitle(st.farthest.x.t)} · ${tDict.jrRvKmAway(n0(st.farthest.km))}`);
+  if (st.first) row("🌱", tDict.jrRvFirst, st.first, when(st.first));
+  if (st.last && st.last !== st.first) row("🏁", tDict.jrRvLast, st.last, when(st.last));
+  const favReg = Object.entries(st.regions).sort((a, b) => b[1] - a[1])[0];
+  if (favReg && Object.keys(st.regions).length > 1) row("🗺", tDict.jrRvRegion, null, `${tDict.reg[favReg[0]] || favReg[0]} · ${tDict.jrRvTimes(favReg[1])}`);
+  const wd = st.weekdays.indexOf(Math.max(...st.weekdays));
+  if (st.days > 2) row("📅", tDict.jrRvWeekday, null, `${new Date(2026, 0, 4 + wd).toLocaleDateString(loc, {weekday: "long"})} · ${tDict.jrRvTimes(st.weekdays[wd])}`);
+  if (yr !== "all" && st.firstTime) row("✨", tDict.jrRvNew, null, tDict.jrRvNewOf(st.firstTime, st.tours));
+  const highlights = hl.length ? `<h3>${esc(tDict.jrRvHigh)}</h3><ul class="jr-hl">${hl.join("")}</ul>` : "";
+  const note = `<p class="jr-rv-note">${esc(st.legDays ? tDict.jrRvNote(st.legDays, st.days) : tDict.jrRvNoLegs)}</p>`;
+  const title = yr === "all" ? tDict.jrReviewAll : tDict.jrReview(yr);
+  return `<details class="jr-review" id="jrReview"${state.jrReviewOpen ? " open" : ""}>
+    <summary><span aria-hidden="true">📊</span><span>${esc(title)}<br><small>${esc(tDict.jrReviewSub(st.tours, st.days))}</small></span></summary>
+    <div class="jr-rv">${tiles}${modes}${lines}${cols}${highlights}${note}</div>
+  </details>`;
+}
 function renderJournalView() {
   const view = $("#journalView");
   if (!view) return;
@@ -9587,6 +9774,7 @@ function renderJournalView() {
     ${tlBox}
     <div class="tl-filters jr-years">${years.map(y => chip(y, String(y))).join("")}${chip("all", tDict.jrAll)}</div>
     ${jrStatsHTML(list)}
+    ${jrReviewHTML(list, yr)}
     ${yr === "all" ? "" : jrCalendarHTML(yr, list)}
     ${yr !== "all" && undated.length ? `<p class="jr-note">${esc(tDict.jrNoDateNote(undated.length))}</p>` : ""}
     <div class="jr-timeline">${tl}</div>
@@ -9618,9 +9806,12 @@ $("#journalView")?.addEventListener("click", e => {
     }
     return;
   }
-  const entry = e.target.closest(".jr-entry[data-saved-id]");
+  const entry = e.target.closest(".jr-entry[data-saved-id], .jr-hl li[data-saved-id]");
   if (entry) openTour(entry.dataset.savedId);
 });
+$("#journalView")?.addEventListener("toggle", e => {
+  if (e.target && e.target.id === "jrReview") state.jrReviewOpen = e.target.open;
+}, true);
 $("#journalView")?.addEventListener("keydown", e => {
   if (e.key !== "Enter" && e.key !== " ") return;
   const entry = e.target.closest(".jr-entry[data-saved-id]");

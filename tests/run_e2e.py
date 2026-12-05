@@ -32,7 +32,7 @@ TIER_MODULES = {
     4: "tests.test_tier4_scenarios",
 }
 
-EXPECTED_COUNTS = {1: 125, 2: 125, 3: 26, 4: 13}
+EXPECTED_COUNTS = {1: 125, 2: 125, 3: 26, 4: 17}
 
 FORBIDDEN_IMPORT_ROOTS = {"scripts", "planner", "planer", "build_pwa", "make_icons"}
 FORBIDDEN_JS_SYMBOLS = (
