@@ -2149,7 +2149,7 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .jr-review[open] > summary::after { transform: rotate(90deg); }
 .jr-review > summary small { font-weight: 500; color: var(--text-2); font-size: 12.5px; }
 .jr-rv { padding: 0 14px 14px; min-width: 0; }
-.jr-rv h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin: 16px 0 8px; }
+.jr-rv h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin: 16px 0 8px; }
 .jr-rv .jr-stats { margin-bottom: 4px; }
 .jr-modes { display: grid; gap: 7px; }
 .jr-mode { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
@@ -3225,6 +3225,7 @@ const I18N = {
     jrRvLines: "Deine Linien",
     jrRvMonths: "Nach Monaten",
     jrRvYears: "Nach Jahren",
+    jrRvColLbl: (lbl, n) => `${lbl}: ${n} ${n === 1 ? "Tour" : "Touren"}`,
     jrRvHigh: "Höhepunkte",
     jrRvFirst: "Erste Tour",
     jrRvLast: "Letzte Tour",
@@ -3629,6 +3630,7 @@ const I18N = {
     jrRvLines: "Your lines",
     jrRvMonths: "By month",
     jrRvYears: "By year",
+    jrRvColLbl: (lbl, n) => `${lbl}: ${n} ${n === 1 ? "tour" : "tours"}`,
     jrRvHigh: "Highlights",
     jrRvFirst: "First outing",
     jrRvLast: "Latest outing",
@@ -9126,12 +9128,14 @@ function jrReviewHTML(list, yr, idx) {
   // modes as bars (km)
   const groups = ["train", "bus", "tram", "ferry", "car", "bike", "walk"].filter(g => (st.km[g] || 0) >= 0.5);
   const maxKm = Math.max(1, ...groups.map(g => st.km[g]));
-  const modes = st.legDays && groups.length ? `<h3>${esc(tDict.jrRvModes)}</h3><div class="jr-modes">${groups.map(g =>
-    `<div class="jr-mode" style="--c:${rcCol(ownVal(JR_GROUP_COL, g))}"><span class="jr-mode-lbl">${tlModeIco(ownVal(JR_GROUP_COL, g)) || "🥾"} ${esc(tDict.jrMode[g])}</span><span class="jr-mode-bar"><i style="width:${Math.max(2, Math.round(st.km[g] / maxKm * 100))}%"></i></span><b>${esc(n0(st.km[g]))} km</b></div>`).join("")}</div>` : "";
+  const modes = st.legDays && groups.length ? `<h2>${esc(tDict.jrRvModes)}</h2><div class="jr-modes">${groups.map(g =>
+    `<div class="jr-mode" style="--c:${rcCol(ownVal(JR_GROUP_COL, g))}"><span class="jr-mode-lbl"><span aria-hidden="true">${tlModeIco(ownVal(JR_GROUP_COL, g)) || "🥾"}</span> ${esc(tDict.jrMode[g])}</span><span class="jr-mode-bar"><i style="width:${Math.max(2, Math.round(st.km[g] / maxKm * 100))}%"></i></span><b>${esc(n0(st.km[g]))} km</b></div>`).join("")}</div>` : "";
   // most used lines
   const top = Object.entries(st.lines).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).slice(0, 8);
-  const lines = top.length ? `<h3>${esc(tDict.jrRvLines)}</h3><div class="jr-toplines">${top.map(([l, v]) =>
-    `<span class="rc-chip" style="--c:${rcCol(v.m)}">${tlModeIco(v.m)} <span class="jr-line-name">${esc(l)}</span><b>${esc(tDict.jrRvTimes(v.n))}</b></span>`).join("")}</div>` : "";
+  const lines = top.length ? `<h2>${esc(tDict.jrRvLines)}</h2><div class="jr-toplines">${top.map(([l, v]) => {
+    const ico = tlModeIco(v.m);
+    return `<span class="rc-chip" style="--c:${rcCol(v.m)}">${ico ? `<span aria-hidden="true">${ico}</span>` : ""}<span class="jr-line-name">${esc(l)}</span><b>${esc(tDict.jrRvTimes(v.n))}</b></span>`;
+  }).join("")}</div>` : "";
   // months (one year) or years (all)
   let cols;
   if (yr === "all") {
@@ -9142,10 +9146,10 @@ function jrReviewHTML(list, yr, idx) {
     const all = ys.length ? (span > 20 ? ys : Array.from({length: span}, (_, i) => String(minY + i))) : [];
     const fullYear = ys.length > 0 && Math.floor(minY / 100) !== Math.floor(maxY / 100);
     const mx = Math.max(1, ...all.map(y => st.years[y] || 0));
-    cols = `<h3>${esc(tDict.jrRvYears)}</h3><div class="jr-cols ${fullYear ? "jr-cols-yr4" : "jr-cols-yr"}">${all.map(y => { const v = st.years[y] || 0; const lbl = fullYear ? y : y.slice(2); return `<div class="jr-col${v ? "" : " zero"}"><b>${v || ""}</b><i style="height:${Math.round(v / mx * 64)}px"></i><span>${esc(lbl)}</span></div>`; }).join("")}</div>`;
+    cols = `<h2>${esc(tDict.jrRvYears)}</h2><div class="jr-cols ${fullYear ? "jr-cols-yr4" : "jr-cols-yr"}" role="list">${all.map(y => { const v = st.years[y] || 0; const lbl = fullYear ? y : y.slice(2); return `<div class="jr-col${v ? "" : " zero"}" role="listitem" aria-label="${esc(tDict.jrRvColLbl(y, v))}"><b aria-hidden="true">${v || ""}</b><i aria-hidden="true" style="height:${Math.round(v / mx * 64)}px"></i><span aria-hidden="true">${esc(lbl)}</span></div>`; }).join("")}</div>`;
   } else {
     const mx = Math.max(1, ...st.months);
-    cols = `<h3>${esc(tDict.jrRvMonths)}</h3><div class="jr-cols">${st.months.map((v, m) => `<div class="jr-col${v ? "" : " zero"}"><b>${v || ""}</b><i style="height:${Math.round(v / mx * 64)}px"></i><span>${esc(new Date(2026, m, 15).toLocaleDateString(loc, {month: "narrow"}))}</span></div>`).join("")}</div>`;
+    cols = `<h2>${esc(tDict.jrRvMonths)}</h2><div class="jr-cols" role="list">${st.months.map((v, m) => { const md = new Date(2026, m, 15); const fullM = md.toLocaleDateString(loc, {month: "long"}); const narrowM = md.toLocaleDateString(loc, {month: "narrow"}); return `<div class="jr-col${v ? "" : " zero"}" role="listitem" aria-label="${esc(tDict.jrRvColLbl(fullM, v))}"><b aria-hidden="true">${v || ""}</b><i aria-hidden="true" style="height:${Math.round(v / mx * 64)}px"></i><span aria-hidden="true">${esc(narrowM)}</span></div>`; }).join("")}</div>`;
   }
   // highlights
   const hl = [];
@@ -9166,7 +9170,7 @@ function jrReviewHTML(list, yr, idx) {
   const wd = st.weekdays.indexOf(maxWd);
   if (st.days > 2 && maxWd > 0) row("📅", tDict.jrRvWeekday, null, `${new Date(2026, 0, 4 + wd).toLocaleDateString(loc, {weekday: "long"})} · ${tDict.jrRvTimes(maxWd)}`);
   if (yr !== "all" && st.firstTime) row("✨", tDict.jrRvNew, null, tDict.jrRvNewOf(st.firstTime, st.tours));
-  const highlights = hl.length ? `<h3>${esc(tDict.jrRvHigh)}</h3><ul class="jr-hl">${hl.join("")}</ul>` : "";
+  const highlights = hl.length ? `<h2>${esc(tDict.jrRvHigh)}</h2><ul class="jr-hl">${hl.join("")}</ul>` : "";
   const note = `<p class="jr-rv-note">${esc(st.legDays ? tDict.jrRvNote(st.legDays, st.days) : tDict.jrRvNoLegs)}</p>`;
   const title = yr === "all" ? tDict.jrReviewAll : tDict.jrReview(yr);
   return `<details class="jr-review" id="jrReview"${state.jrReviewOpen ? " open" : ""}>
