@@ -8918,9 +8918,12 @@ function journalEntries() {
   }
   return out.sort((a, b) => (b.d || "0").localeCompare(a.d || "0") || tourTitle(a.t).localeCompare(tourTitle(b.t)));
 }
-function jrStatsHTML(list) {
+function jrStatsHTML(list, st) {
   const tDict = T();
-  const km = list.reduce((a, x) => a + (Number(x.t.hike?.distKm) || 0), 0);
+  // km on foot as in the year in review (walked according to the Timeline, else the tour's length) – one number,
+  // not two different ones under the same label; tours without a date add their length
+  const km = st ? (st.km.walk || 0) + list.filter(x => parseIsoDate(x.d) === null).reduce((a, x) => a + (Number(x.t.hike?.distKm) || 0), 0)
+    : list.reduce((a, x) => a + (Number(x.t.hike?.distKm) || 0), 0);
   const hm = list.reduce((a, x) => a + (Number(x.t.hike?.elevGainM) || 0), 0);
   const regs = new Set(list.map(x => x.t.region || "weitere")).size;
   const loc = state.lang === "en" ? "en-GB" : "de-DE";
@@ -9116,9 +9119,9 @@ function jrYearStats(list, idx) {
   st.legDays = legDays.size;
   return st;
 }
-function jrReviewHTML(list, yr, idx) {
+function jrReviewHTML(list, yr, idx, stats) {
   const tDict = T();
-  const st = jrYearStats(list, idx);
+  const st = stats || jrYearStats(list, idx);
   if (!st.days) return "";
   const loc = state.lang === "en" ? "en-GB" : "de-DE";
   const n0 = v => Math.round(v).toLocaleString(loc);
@@ -9212,6 +9215,7 @@ function renderJournalView() {
   if (yr === "all" && undated.length && !groups.some(g => g.key === "")) groups.push({key: "", items: undated});
   const monthLbl = key => key ? new Date(`${key}-15T12:00:00`).toLocaleDateString(loc, {month: "long", year: "numeric"}) : tDict.jrNoDate;
   const idx = buildJournalIndex(list);
+  const st = jrYearStats(list, idx);
   const tl = groups.map(g => `<section class="jr-group"><h2 class="jr-mhead">${esc(monthLbl(g.key))} <span class="chip">${g.items.length}</span></h2><ol class="jr-tl">${g.items.map(x => jrEntryHTML(x, idx)).join("")}</ol></section>`).join("");
   const chip = (v, l) => `<button type="button" data-jr-year="${v}" aria-pressed="${String(yr) === String(v)}">${esc(l)}</button>`;
   view.innerHTML = `<div class="saved-shell jr-shell">
@@ -9219,8 +9223,8 @@ function renderJournalView() {
       <button type="button" class="act jr-map-btn" id="jrMapBtn">🗺 ${esc(tDict.jrMapBtn)}</button></div>
     ${tlBox}
     <div class="tl-filters jr-years">${years.map(y => chip(y, String(y))).join("")}${chip("all", tDict.jrAll)}</div>
-    ${jrStatsHTML(list)}
-    ${jrReviewHTML(list, yr, idx)}
+    ${jrStatsHTML(list, st)}
+    ${jrReviewHTML(list, yr, idx, st)}
     ${yr === "all" ? "" : jrCalendarHTML(yr, list)}
     ${yr !== "all" && undated.length ? `<p class="jr-note">${esc(tDict.jrNoDateNote(undated.length))}</p>` : ""}
     <div class="jr-timeline">${tl}</div>
