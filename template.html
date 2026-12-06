@@ -3261,6 +3261,7 @@ const I18N = {
     phClear: "Fotos entfernen",
     phClearConfirm: "Alle eigenen Fotos aus der App entfernen? Die Originale auf dem Handy bleiben erhalten.",
     phCleared: "Fotos entfernt",
+    phClearFailed: "Fotos konnten nicht entfernt werden – ist die App noch in einem anderen Fenster offen?",
     jrRvFirst: "Erste Tour",
     jrRvLast: "Letzte Tour",
     jrRvLongest: "Längster Weg zu Fuß",
@@ -3676,6 +3677,7 @@ const I18N = {
     phClear: "Remove photos",
     phClearConfirm: "Remove all your photos from the app? The originals on your phone stay.",
     phCleared: "Photos removed",
+    phClearFailed: "Could not remove the photos – is the app still open in another window?",
     jrRvFirst: "First outing",
     jrRvLast: "Latest outing",
     jrRvLongest: "Longest walk",
@@ -4151,7 +4153,7 @@ let state = {
 };
 if (!["wd", "sa", "so"].includes(state.day)) state.day = "wd";
 // your own photos – private, only in this device's IndexedDB (imported from the private photo pipeline, never in the build)
-const PH = {byTour: Object.create(null), cover: Object.create(null), byId: new Map(), urls: new Map(), count: 0, bytes: 0, box: null};
+const PH = {byTour: Object.create(null), cover: Object.create(null), byId: new Map(), urls: new Map(), count: 0, bytes: 0, box: null, gen: 0};
 
 let HOME = store.get("home", null);
 if (!HOME || typeof HOME.lat !== "number" || Number.isNaN(HOME.lat) || typeof HOME.lon !== "number" || Number.isNaN(HOME.lon)) {
@@ -5338,7 +5340,7 @@ function sheetCardHTML(t) {
   const h = t.hike || {};
   const rk = ["pfaelzerwald", "schwarzwald", "odenwald"].includes(t.region) ? t.region : "weitere";
   const regLbl = tDict.reg[t.region] || t.region || "";
-  const imgSrc = tourImgSrc(t);
+  const imgSrc = tourImgSrc(t, "s");
   const selCls = t.id === state.mapSelectedId ? " is-selected" : "";
   const sw = getSelectedWindow(t, state.base, state.day);
   const rideMin = sw.fwd.length ? minDiff(sw.fwd[0].dep, sw.fwd[sw.fwd.length - 1].arr) : 0;
@@ -6294,7 +6296,7 @@ function savedCardHTML(t) {
   const h = t.hike || {};
   const rk = ["pfaelzerwald", "schwarzwald", "odenwald"].includes(t.region) ? t.region : "weitere";
   const regLbl = tDict.reg[t.region] || t.region || "";
-  const imgSrc = tourImgSrc(t);
+  const imgSrc = tourImgSrc(t, "s");
   const hikeTxt = (h.hasGpx && h.distKm)
     ? `🥾 ${Number(h.distKm).toFixed(1).replace(".", ",")} km · ↗ ${Math.round(Number(h.elevGainM || 0))} hm`
     : (tDict.diff[t.difficulty] || t.difficulty || "leicht");
@@ -9120,7 +9122,7 @@ function jrEntryHTML(x, idx) {
   return `<li class="jr-entry" data-saved-id="${esc(t.id)}" data-jr-day="${esc(x.d)}" role="button" tabindex="0">
     <div class="jr-when">${dt ? `<b>${dt.getDate()}</b><span>${esc(dt.toLocaleDateString(loc, {weekday: "short"}).replace(/\.$/, ""))}</span>` : `<span>–</span>`}</div>
     <div class="jr-card">
-      <img class="jr-img" src="${esc(tourImgSrc(t))}" alt="" loading="lazy" decoding="async" width="64" height="56">
+      <img class="jr-img" src="${esc(tourImgSrc(t, "s"))}" alt="" loading="lazy" decoding="async" width="64" height="56">
       <div class="jr-body">
         <div class="jr-title">${esc(tourTitle(t))}</div>
         <div class="jr-meta">${esc(meta)}${dd.length > 1 ? ` <span class="jr-tag">↻ ${dd.length}×</span>` : ""}${t.fromTimeline ? ` <span class="jr-tag">🕘 ${esc(tDict.jrFromTl)}</span>` : ""}</div>
@@ -9385,6 +9387,7 @@ $("#journalView")?.addEventListener("toggle", e => {
 }, true);
 $("#journalView")?.addEventListener("keydown", e => {
   if (e.key !== "Enter" && e.key !== " ") return;
+  if (e.target.closest("[data-ph], button, a")) return;
   const entry = e.target.closest(".jr-entry[data-saved-id]");
   if (entry) { e.preventDefault(); openTour(entry.dataset.savedId); }
 });
@@ -9764,7 +9767,16 @@ function rcDraw(group, legs, bounds) {
    swPhotosImport(); without stored photos every function here returns nothing. */
 const PH_DB = "sw-photos";
 function phReq(r) { return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-function phTx(tx) { return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onabort = () => rej(tx.error || new Error("abort")); tx.onerror = () => rej(tx.error); }); }
+// settles once the transaction is finished: a failed request aborts it, and only then tx.error carries the real cause
+// (QuotaExceededError …) – during the earlier "error" event it is still null
+function phTx(tx) {
+  return new Promise((res, rej) => {
+    let reqErr = null;
+    tx.oncomplete = () => res();
+    tx.onerror = e => { reqErr = reqErr || (e && e.target && e.target.error) || null; };
+    tx.onabort = () => rej(tx.error || reqErr || new DOMException("aborted", "AbortError"));
+  });
+}
 function phOpen() {
   return new Promise((res, rej) => {
     const rq = indexedDB.open(PH_DB, 1);
@@ -9773,16 +9785,21 @@ function phOpen() {
       if (!db.objectStoreNames.contains("photos")) db.createObjectStore("photos", {keyPath: "id"});
       if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
     };
-    rq.onsuccess = () => res(rq.result);
+    rq.onsuccess = () => { const db = rq.result; db.onversionchange = () => db.close(); res(db); };
     rq.onerror = () => rej(rq.error);
     rq.onblocked = () => rej(new Error("blocked"));
   });
 }
+// a flag in localStorage marks that photos were imported: browsers without indexedDB.databases() still find them,
+// and visitors without photos never get a photo database
 async function phExists() {
-  if (!window.indexedDB || typeof indexedDB.databases !== "function") return false;
+  if (!window.indexedDB) return false;
+  if (store.get("hasPhotos", false) === true) return true;
+  if (typeof indexedDB.databases !== "function") return false;
   try { return (await indexedDB.databases()).some(d => d && d.name === PH_DB); } catch (e) { return false; }
 }
 function phIndex(recs, covers) {
+  phCloseBox();      // its image would point to a revoked blob: URL
   PH.urls.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) {} });
   PH.urls = new Map(); PH.byTour = Object.create(null); PH.cover = Object.create(null); PH.byId = new Map(); PH.count = 0; PH.bytes = 0;
   for (const r of recs || []) {
@@ -9799,22 +9816,24 @@ function phIndex(recs, covers) {
   }
 }
 async function phLoad() {
-  if (!(await phExists())) { if (PH.count) { phIndex([], {}); phRefreshViews(); } return; }
-  let db;
+  const gen = ++PH.gen;
+  if (!(await phExists())) { if (gen === PH.gen && PH.count) { phIndex([], {}); phRefreshViews(); } return; }
+  let db, recs = [], covers = {};
   try {
     db = await phOpen();
     const tx = db.transaction(["photos", "meta"], "readonly");
-    const [recs, covers] = await Promise.all([phReq(tx.objectStore("photos").getAll()), phReq(tx.objectStore("meta").get("covers"))]);
-    phIndex(recs, covers || {});
+    [recs, covers] = await Promise.all([phReq(tx.objectStore("photos").getAll()), phReq(tx.objectStore("meta").get("covers"))]);
   } catch (e) {
-    phIndex([], {});
+    recs = []; covers = {};
   } finally { if (db) db.close(); }
+  if (gen !== PH.gen) return;
+  phIndex(recs, covers || {});
   phRefreshViews();
 }
 function phRefreshViews() {
   try {
     renderTabViews();
-    if (state.sel && ownVal(BY_ID, state.sel)) renderDetail(BY_ID[state.sel]);
+    if (state.sel && ownVal(BY_ID, state.sel)) { renderDetail(BY_ID[state.sel]); drawSingle(BY_ID[state.sel]); }
     else { renderList(); drawOverview(); if (state.tab === "karte") renderMapSheet(); }
   } catch (e) {}
 }
@@ -9835,9 +9854,10 @@ function phFor(tid, d) {
   const a = phOwn(PH.byTour, tid) || [];
   return d ? a.filter(r => r.d === d) : a;
 }
-function tourImgSrc(t) {
+// "s" (360 px) for small thumbnails, "m" (1280 px) only where the picture is big (hero, wide cards)
+function tourImgSrc(t, size) {
   const c = t && phOwn(PH.cover, t.id);
-  return c ? phUrl(c, "m") : (t.img || `img/${t.id}.jpg`);
+  return c ? phUrl(c, size === "s" ? "s" : "m") : (t.img || `img/${t.id}.jpg`);
 }
 function phThumb(r, cls) {
   return `<button type="button" class="ph-th${cls ? ` ${cls}` : ""}" data-ph="${esc(r.id)}" aria-label="${esc(T().phOpenLbl(tlFmtDate(r.d), r.t))}"><img src="${esc(phUrl(r, "s"))}" alt="" loading="lazy" decoding="async"></button>`;
@@ -9866,7 +9886,7 @@ function phPins(group, list, size) {
   const px = size || 30;
   (list || []).forEach(r => {
     if (!Number.isFinite(r.lat) || !Number.isFinite(r.lon)) return;
-    const icon = L.divIcon({className: "ph-pin", html: `<img src="${esc(phUrl(r, "s"))}" alt="">`, iconSize: [px, px], iconAnchor: [px / 2, px / 2]});
+    const icon = L.divIcon({className: "ph-pin", html: `<img src="${esc(phUrl(r, "s"))}" alt="" decoding="async">`, iconSize: [px, px], iconAnchor: [px / 2, px / 2]});
     const m = L.marker([r.lat, r.lon], {icon, keyboard: false, title: T().phOpenLbl(tlFmtDate(r.d), r.t), zIndexOffset: 500});
     m.on("click", e => { if (e && e.originalEvent) L.DomEvent.stopPropagation(e); phOpenBox(r.id); });
     group.addLayer(m);
@@ -9890,14 +9910,27 @@ function phOpenBox(id) {
       if (b) { e.stopPropagation(); b.dataset.phx === "close" ? phCloseBox() : phStep(b.dataset.phx === "next" ? 1 : -1); return; }
       if (e.target === el) phCloseBox();
     });
-    let x0 = null;
-    el.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, {passive: true});
-    el.addEventListener("touchend", e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 45) phStep(dx < 0 ? 1 : -1); }, {passive: true});
+    // one finger, clearly sideways: next/previous photo (two fingers or a cancelled gesture do nothing)
+    let t0 = null;
+    el.addEventListener("touchstart", e => { t0 = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null; }, {passive: true});
+    el.addEventListener("touchmove", e => { if (e.touches.length > 1) t0 = null; }, {passive: true});
+    el.addEventListener("touchcancel", () => { t0 = null; }, {passive: true});
+    el.addEventListener("touchend", e => {
+      if (!t0 || e.touches.length) { if (!e.touches.length) t0 = null; return; }
+      const dx = e.changedTouches[0].clientX - t0.x, dy = e.changedTouches[0].clientY - t0.y;
+      t0 = null;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) phStep(dx < 0 ? 1 : -1);
+    }, {passive: true});
     PH.box = {el, list: [], i: 0, back: null};
   }
+  const wasOpen = phIsOpen();
   PH.box.list = phFor(r.tour);
   PH.box.i = Math.max(0, PH.box.list.findIndex(x => x.id === id));
-  PH.box.back = document.activeElement;
+  if (!wasOpen) {
+    PH.box.back = document.activeElement;
+    // own history entry: the browser's back (PWA) closes the photo first, not the tour underneath or the app
+    try { history.pushState(Object.assign({}, history.state || {}, {photo: true}), ""); } catch (e) {}
+  }
   PH.box.el.hidden = false;
   document.body.classList.add("ph-open");
   phShow();
@@ -9921,19 +9954,22 @@ function phStep(dir) {
   b.i = (b.i + dir + b.list.length) % b.list.length;
   phShow();
 }
-function phCloseBox() {
+function phCloseBox(opts) {
   if (!phIsOpen()) return;
   PH.box.el.hidden = true;
   PH.box.el.querySelector(".ph-img").removeAttribute("src");
   document.body.classList.remove("ph-open");
   try { if (PH.box.back && document.contains(PH.box.back)) PH.box.back.focus(); } catch (e) {}
+  if (!(opts && opts.fromPop)) {
+    try { if (history.state && history.state.photo) { suppressPopUntil = Date.now() + 800; history.back(); } } catch (e) {}
+  }
 }
 document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-ph]");
   if (b) { e.preventDefault(); e.stopPropagation(); phOpenBox(b.dataset.ph); return; }
   if (e.target.closest && e.target.closest("#phClearBtn")) {
     e.preventDefault(); e.stopPropagation();
-    if (confirm(T().phClearConfirm)) swPhotosClear().then(() => toast(T().phCleared));
+    if (confirm(T().phClearConfirm)) swPhotosClear().then(r => toast(r && r.ok ? T().phCleared : T().phClearFailed));
   }
 }, true);
 document.addEventListener("keydown", e => {
@@ -9945,23 +9981,33 @@ document.addEventListener("keydown", e => {
 function phBlob(v) {
   const m = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(typeof v === "string" ? v : "");
   if (!m) return null;
-  const bin = atob(m[2]);
+  let bin;
+  try { bin = atob(m[2]); } catch (e) { return null; }     // broken base64: skip this photo
   const a = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
   return new Blob([a], {type: m[1]});
 }
 /* import one chunk {kind: "sw-photos", photos: [...], covers?, reset?} – called by the private pipeline via DevTools.
    Answers {ok, stored, skipped, total, usage, quota} or {ok: false, error: "quota" | …} when the storage is full. */
+// a coordinate only if both are real numbers in range – null/"" would otherwise become 0 (a pin at 0°, 0°)
+function phCoord(lat, lon) {
+  const ok = v => v !== null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v));
+  if (!ok(lat) || !ok(lon)) return [null, null];
+  const a = Number(lat), b = Number(lon);
+  return Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0) ? [a, b] : [null, null];
+}
 window.swPhotosImport = async function (chunk) {
   if (!chunk || chunk.kind !== "sw-photos" || !Array.isArray(chunk.photos)) return {ok: false, error: "bad-file"};
   if (!window.indexedDB) return {ok: false, error: "no-indexeddb"};
+  // private photos only where the origin is the app's own – a github.io origin is shared with other pages
+  if (/\.github\.io$/i.test(location.hostname)) return {ok: false, error: "shared-origin"};
   const recs = [];
   let skipped = 0;
   for (const p of chunk.photos) {
-    const lat = Number(p && p.lat), lon = Number(p && p.lon);
+    const [lat, lon] = phCoord(p && p.lat, p && p.lon);
     const s = p && phBlob(p.s), m = p && phBlob(p.m);
     if (!p || typeof p.id !== "string" || !p.id || !ownVal(BY_ID, p.tour) || parseIsoDate(p.d) === null || !(s || m)) { skipped++; continue; }
-    recs.push({id: p.id, tour: p.tour, d: p.d, t: /^\d\d:\d\d$/.test(p.t || "") ? p.t : "", lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null,
+    recs.push({id: p.id, tour: p.tour, d: p.d, t: /^\d\d:\d\d$/.test(p.t || "") ? p.t : "", lat, lon,
       w: Number(p.w) || 0, h: Number(p.h) || 0, s, m});
   }
   let db;
@@ -9970,14 +10016,25 @@ window.swPhotosImport = async function (chunk) {
     db = await phOpen();
     const tx = db.transaction(["photos", "meta"], "readwrite");
     const done = phTx(tx);
-    if (chunk.reset) { tx.objectStore("photos").clear(); tx.objectStore("meta").delete("covers"); }
-    recs.forEach(r => tx.objectStore("photos").put(r));
-    if (chunk.covers && typeof chunk.covers === "object") {
-      const cv = {};
-      for (const [k, v] of Object.entries(chunk.covers)) if (ownVal(BY_ID, k) && typeof v === "string") cv[k] = v;
-      tx.objectStore("meta").put(cv, "covers");
+    try {
+      const meta = tx.objectStore("meta");
+      if (chunk.reset) { tx.objectStore("photos").clear(); meta.delete("covers"); }
+      recs.forEach(r => tx.objectStore("photos").put(r));
+      if (chunk.covers && typeof chunk.covers === "object") {
+        const cv = {};
+        for (const [k, v] of Object.entries(chunk.covers)) if (ownVal(BY_ID, k) && typeof v === "string") cv[k] = v;
+        // later chunks add to the covers of earlier ones (only a reset starts from scratch)
+        if (chunk.reset) meta.put(cv, "covers");
+        else meta.get("covers").onsuccess = ev => meta.put(Object.assign({}, ev.target.result || {}, cv), "covers");
+      }
+    } catch (e) {
+      // a synchronous failure must not let the transaction commit what was already queued (clear, first puts)
+      try { tx.abort(); } catch (e2) {}
+      done.catch(() => {});
+      throw e;
     }
     await done;
+    store.set("hasPhotos", true);
   } catch (e) {
     const quota = e && (e.name === "QuotaExceededError" || /quota/i.test(String(e.message || "")));
     return {ok: false, error: quota ? "quota" : String((e && (e.name || e.message)) || e), stored: 0};
@@ -9993,10 +10050,21 @@ window.swPhotosStats = async function () {
 setTimeout(() => { phLoad(); }, 0);
 window.swPhotosClear = async function () {
   phCloseBox();
-  if (window.indexedDB) await new Promise(res => { const rq = indexedDB.deleteDatabase(PH_DB); rq.onsuccess = rq.onerror = rq.onblocked = () => res(); });
-  phIndex([], {});
+  PH.gen++;                                   // a load still running must not bring the photos back
+  let res = {ok: true};
+  if (window.indexedDB) {
+    res = await new Promise(done => {
+      const rq = indexedDB.deleteDatabase(PH_DB);
+      let timer = null;
+      rq.onsuccess = () => { clearTimeout(timer); done({ok: true}); };
+      rq.onerror = () => { clearTimeout(timer); done({ok: false, error: String((rq.error && rq.error.name) || "error")}); };
+      // another tab still holds the database open: wait a moment for it to let go, else report it
+      rq.onblocked = () => { timer = setTimeout(() => done({ok: false, error: "blocked"}), 4000); };
+    });
+  }
+  if (res.ok) { store.set("hasPhotos", false); phIndex([], {}); }
   phRefreshViews();
-  return {ok: true};
+  return res;
 };
 function tlCardHTML(it) {
   const tDict = T();
@@ -10007,7 +10075,8 @@ function tlCardHTML(it) {
   const title = isTour ? tourTitle(t) : tlTitleOf(it);
   const sub = isTour ? tourSub(t)
     : [[...new Set((it.modes || []).map(m => TL_MODE_ICO[m] || ""))].join(""), it.walkKm >= 1 ? tDict.tlWalk(tlKm(it.walkKm)) : "", tDict.tlFar(it.maxKm)].filter(Boolean).join(" · ");
-  const img = isTour ? tourImgSrc(t) : (tlImage(it)?.img || USER_TOUR_IMG);
+  const own = t && phOwn(PH.cover, t.id);
+  const img = own ? phUrl(own, "s") : isTour ? tourImgSrc(t, "s") : (tlImage(it)?.img || USER_TOUR_IMG);
   const others = isTour && it.status === "pending" ? doneDates(it.id).filter(d => d !== it.d) : [];
   const notes = [
     it.pre ? tDict.tlPre : "",
@@ -10347,6 +10416,7 @@ try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; 
 
 window.addEventListener("popstate", e => {
   if (Date.now() < suppressPopUntil) { suppressPopUntil = 0; return; }
+  if (phIsOpen()) { phCloseBox({fromPop: true}); return; }
   const st = e.state;
   if (st && st.tour && BY_ID[st.tour]) openTour(st.tour, {fromPop: true});
   else if (state.sel) closeTour({fromPop: true});

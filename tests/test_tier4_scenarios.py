@@ -626,75 +626,230 @@ class TestTier4YearReview(unittest.TestCase):
             h.assert_zero_errors("T4-017")
 
 
+
+# reads the photo database directly (not the app's in-memory index) – only call while it exists
+_IDB_DUMP = """async () => {
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('sw-photos'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const tx = db.transaction(['photos', 'meta'], 'readonly');
+  const g = q => new Promise(res => { q.onsuccess = () => res(q.result); });
+  const [all, covers] = await Promise.all([g(tx.objectStore('photos').getAll()), g(tx.objectStore('meta').get('covers'))]);
+  db.close();
+  return {ids: all.map(r => r.id).sort(), geo: Object.fromEntries(all.map(r => [r.id, [r.lat, r.lon]])), covers: covers || null};
+}"""
+_IDB_NAMES = "async () => (await indexedDB.databases()).map(d => d.name)"
+_SWIPE = """([dx, dy]) => {
+  const el = document.querySelector('.ph-view');
+  const mk = (x, y) => new Touch({identifier: 1, target: el, clientX: x, clientY: y});
+  el.dispatchEvent(new TouchEvent('touchstart', {touches: [mk(200, 400)], changedTouches: [mk(200, 400)], bubbles: true}));
+  el.dispatchEvent(new TouchEvent('touchend', {touches: [], changedTouches: [mk(200 + dx, 400 + dy)], bubbles: true}));
+}"""
+
+
+def _enc_poly(pts: list[tuple[float, float]]) -> str:
+    """Google polyline (precision 5) for synthetic recorded routes."""
+    out: list[str] = []
+    plat = plon = 0
+    for lat, lon in pts:
+        ilat, ilon = round(lat * 1e5), round(lon * 1e5)
+        for d in (ilat - plat, ilon - plon):
+            d = ~(d << 1) if d < 0 else d << 1
+            while d >= 0x20:
+                out.append(chr((0x20 | (d & 0x1F)) + 63))
+                d >>= 5
+            out.append(chr(d + 63))
+        plat, plon = ilat, ilon
+    return "".join(out)
+
+
 class TestTier4Photos(unittest.TestCase):
     def test_t4_018_own_photos_diary_tour_map_viewer_and_removal(self) -> None:
-        """Own photos (synthetic images only): import chunk, diary row, cover, tour gallery, pins, viewer, removal."""
+        """Own photos (synthetic images only), checked in the database itself: chunks keep covers, no GPS → no pin,
+        failed writes roll back, viewer (keys, swipe, browser back, native back), diary map pin, removal."""
         cfg, loader = _cfg_loader()
         storage, _meta = _diary_storage(loader, with_legs=True)
         own_id = "user-tl-2025-07-12"
         with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
             ui = AppUI(h.page)
             _open_diary(h, ui, srv.base_url, storage)
-            # a visitor without photos gets no photo database at all
-            names = h.page.evaluate("async () => (await indexedDB.databases()).map(d => d.name)")
-            self.assertNotIn("sw-photos", names)
+            # a visitor without photos gets no photo database and sees nothing of the feature
+            self.assertNotIn("sw-photos", h.page.evaluate(_IDB_NAMES))
             self.assertEqual(h.page.locator(".jr-photos, .ph-box, #phClearBtn").count(), 0)
-            res = h.page.evaluate("""async (own) => {
-                const pic = (c) => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 48;
+            imp = """async ([own, chunk]) => {
+                const pic = c => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 48;
                   const g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 64, 48); return cv.toDataURL('image/png'); };
-                const ph = (id, t, lat, c) => ({id, tour: own, d: '2025-07-12', t, lat, lon: 8.78, w: 64, h: 48, s: pic(c), m: pic(c)});
-                return swPhotosImport({kind: 'sw-photos', v: 1, reset: true, covers: {[own]: 'p2', toString: 'p1'}, photos: [
-                  ph('p1', '10:05', 49.680, '#c00'), ph('p2', '11:40', 49.684, '#0a0'), ph('p3', '13:15', 49.688, '#00c'),
+                const ph = (id, t, lat, lon, c) => ({id, tour: own, d: '2025-07-12', t, lat, lon, w: 64, h: 48, s: pic(c), m: pic(c)});
+                if (chunk === 1) return swPhotosImport({kind: 'sw-photos', v: 1, reset: true, covers: {[own]: 'p2', toString: 'p1'}, photos: [
+                  ph('p1', '10:05', 49.680, 8.78, '#c00'), ph('p2', '11:40', 49.684, 8.78, '#0a0'), ph('p3', '13:15', 49.688, 8.78, '#00c'),
                   {id: 'x1', tour: 'toString', d: '2025-07-12', s: pic('#000')},
                   {id: 'x2', tour: own, d: '2025-02-30', s: pic('#000')},
-                  {id: 'x3', tour: own, d: '2025-07-12', s: 'data:text/html;base64,PGI+eDwvYj4='}]});
-            }""", own_id)
-            self.assertTrue(res["ok"], res)
-            self.assertEqual((res["stored"], res["skipped"], res["total"]), (3, 3, 3))
-            # photos survive a reload (IndexedDB) and show in the diary entry of that day, own cover instead of the stock image
+                  {id: 'x3', tour: own, d: '2025-07-12', s: 'data:text/html;base64,PGI+eDwvYj4='},
+                  {id: 'x4', tour: own, d: '2025-07-12', s: 'data:image/png;base64,A'}]});
+                return swPhotosImport({kind: 'sw-photos', v: 1, covers: {}, photos: [
+                  ph('p4', '14:00', null, null, '#880'), ph('p5', '15:30', '', '', '#088')]});
+            }"""
+            r1 = h.page.evaluate(imp, [own_id, 1])
+            self.assertTrue(r1["ok"], r1)
+            self.assertEqual((r1["stored"], r1["skipped"]), (3, 4))
+            r2 = h.page.evaluate(imp, [own_id, 2])
+            self.assertTrue(r2["ok"], r2)
+            db = h.page.evaluate(_IDB_DUMP)
+            self.assertEqual(db["ids"], ["p1", "p2", "p3", "p4", "p5"])
+            self.assertEqual(db["covers"], {own_id: "p2"}, "a later chunk must not drop the covers of earlier ones")
+            self.assertEqual((db["geo"]["p4"], db["geo"]["p5"]), ([None, None], [None, None]), "missing GPS must not become 0,0")
+
+            # after a reload: diary row with 4 photos and "+1", own cover (small preview) instead of the stock image
             h.page.reload(wait_until="domcontentloaded")
             ui.wait_for_cards()
             h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
             entry = h.page.locator(f'.jr-entry[data-saved-id="{own_id}"]')
-            entry.first.wait_for(timeout=8000)
-            h.page.locator(f'.jr-entry[data-saved-id="{own_id}"] .jr-photos .ph-th').first.wait_for(timeout=5000)
-            self.assertEqual(entry.locator(".jr-photos .ph-th").count(), 3)
+            entry.locator(".jr-photos .ph-th").first.wait_for(timeout=8000)
+            self.assertEqual(entry.locator(".jr-photos .ph-th").count(), 4)
+            self.assertEqual(entry.locator(".jr-photos .ph-more").inner_text().strip(), "+1")
             self.assertTrue(entry.locator(".jr-img").get_attribute("src").startswith("blob:"))
-            self.assertIn("3 eigene Fotos", h.page.locator(".jr-ph-note").inner_text())
-            # viewer: opens on the photo, arrows go on, Esc closes – the tour itself does not open
-            entry.locator(".jr-photos .ph-th").first.click()
+            self.assertIn("5 eigene Fotos", h.page.locator(".jr-ph-note").inner_text())
+
+            # keyboard: Enter on a photo opens the photo, not the tour; arrows and Esc
+            entry.locator(".jr-photos .ph-th").first.focus()
+            h.page.keyboard.press("Enter")
             view = h.page.locator(".ph-view")
             view.wait_for(state="visible", timeout=4000)
-            self.assertIn("1/3", view.locator(".ph-cap").inner_text())
-            self.assertIn("10:05", view.locator(".ph-cap").inner_text())
+            cap = view.locator(".ph-cap")
+            self.assertIn("1/5", cap.inner_text())
+            self.assertIn("10:05", cap.inner_text())
+            self.assertFalse(h.page.locator("#detail .hero-img").is_visible(), "Enter on a photo must not open the tour")
             h.page.keyboard.press("ArrowRight")
-            self.assertIn("2/3", view.locator(".ph-cap").inner_text())
-            view.locator('[data-phx="next"]').click()
-            self.assertIn("3/3", view.locator(".ph-cap").inner_text())
+            self.assertIn("2/5", cap.inner_text())
+            # swipe: sideways goes on, a mostly vertical gesture does not
+            h.page.evaluate(_SWIPE, [-120, 10])
+            self.assertIn("3/5", cap.inner_text())
+            h.page.evaluate(_SWIPE, [-60, 260])
+            self.assertIn("3/5", cap.inner_text())
             h.page.keyboard.press("Escape")
             view.wait_for(state="hidden", timeout=3000)
-            self.assertFalse(h.page.locator("#detail .hero-img").is_visible(), "a photo tap must not open the tour")
-            # tour page: gallery with all 3, own cover without stock credit, 3 pins on the tour map
+
+            # tour page: all 5 in the gallery, own cover without stock credit, pins only for the 3 photos with GPS
             entry.locator(".jr-title").click()
             h.page.locator(".ph-box .ph-th").first.wait_for(timeout=8000)
-            self.assertEqual(h.page.locator(".ph-box .ph-th").count(), 3)
+            self.assertEqual(h.page.locator(".ph-box .ph-th").count(), 5)
             self.assertTrue(h.page.locator(".hero-img").get_attribute("src").startswith("blob:"))
             self.assertEqual(h.page.locator("#detail .hero .credit").count(), 0)
             self.assertEqual(h.page.locator(".leaflet-marker-icon.ph-pin").count(), 3)
-            # a full storage is reported, nothing half-written
-            q = h.page.evaluate("""async (own) => { const orig = IDBObjectStore.prototype.put;
-                IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); };
-                try { return await swPhotosImport({kind: 'sw-photos', photos: [{id: 'q1', tour: own, d: '2025-07-12', s: 'data:image/png;base64,iVBORw0KGgo='}]}); }
+            # browser back (PWA) closes the photo, the tour stays open
+            h.page.locator(".ph-box .ph-th").nth(1).click()
+            view.wait_for(state="visible", timeout=4000)
+            h.page.go_back()
+            view.wait_for(state="hidden", timeout=3000)
+            self.assertTrue(h.page.locator("#detail .hero-img").is_visible(), "back must close the photo, not the tour")
+            # native back gesture: same
+            h.page.locator(".ph-box .ph-th").first.click()
+            view.wait_for(state="visible", timeout=4000)
+            self.assertTrue(h.page.evaluate("() => swHandleBack()"))
+            view.wait_for(state="hidden", timeout=3000)
+            self.assertTrue(h.page.locator("#detail .hero-img").is_visible())
+
+            # failed writes leave the database exactly as it was – checked in the database, not in memory
+            sync_fail = h.page.evaluate("""async (own) => { const orig = IDBObjectStore.prototype.put; let n = 0;
+                IDBObjectStore.prototype.put = function (v, k) { if (this.name === 'photos' && ++n === 2) throw new DOMException('full', 'QuotaExceededError'); return orig.call(this, v, k); };
+                try { return await swPhotosImport({kind: 'sw-photos', reset: true, photos: [
+                  {id: 'q1', tour: own, d: '2025-07-12', s: 'data:image/png;base64,iVBORw0KGgo='},
+                  {id: 'q2', tour: own, d: '2025-07-12', s: 'data:image/png;base64,iVBORw0KGgo='}]}); }
                 finally { IDBObjectStore.prototype.put = orig; } }""", own_id)
-            self.assertEqual((q["ok"], q["error"]), (False, "quota"))
-            self.assertEqual(h.page.evaluate("async () => (await swPhotosStats()).total"), 3)
-            # removal: everything gone, database deleted
+            self.assertEqual((sync_fail["ok"], sync_fail["error"]), (False, "quota"))
+            async_fail = h.page.evaluate("""async (own) => { const orig = IDBObjectStore.prototype.put; let n = 0;
+                IDBObjectStore.prototype.put = function (v, k) { if (this.name === 'photos' && ++n === 2) return this.add(Object.assign({}, v, {id: 'a1'})); return orig.call(this, v, k); };
+                try { return await swPhotosImport({kind: 'sw-photos', reset: true, photos: [
+                  {id: 'a1', tour: own, d: '2025-07-12', s: 'data:image/png;base64,iVBORw0KGgo='},
+                  {id: 'a2', tour: own, d: '2025-07-12', s: 'data:image/png;base64,iVBORw0KGgo='}]}); }
+                finally { IDBObjectStore.prototype.put = orig; } }""", own_id)
+            self.assertEqual((async_fail["ok"], async_fail["error"]), (False, "ConstraintError"), "a failed request must report its cause")
+            db = h.page.evaluate(_IDB_DUMP)
+            self.assertEqual(db["ids"], ["p1", "p2", "p3", "p4", "p5"], "reset + first put must be rolled back")
+            self.assertEqual(db["covers"], {own_id: "p2"})
+
+            # diary map: one photo pin for the tour and day
             h.page.locator("#backBtn").click()
+            h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
+            h.page.locator("#jrMapBtn").click()
+            h.page.locator(".leaflet-marker-icon.ph-pin").first.wait_for(timeout=6000)
+            self.assertEqual(h.page.locator(".leaflet-marker-icon.ph-pin").count(), 1)
+
+            # removal: database deleted, flag cleared, nothing back after a reload
             h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
             h.page.once("dialog", lambda d: d.accept())
             h.page.locator("#phClearBtn").click()
-            h.page.wait_for_function("() => !document.querySelector('.jr-photos')", timeout=5000)
-            names = h.page.evaluate("async () => (await indexedDB.databases()).map(d => d.name)")
-            self.assertNotIn("sw-photos", names)
-            self.assertFalse(h.page.locator(f'.jr-entry[data-saved-id="{own_id}"] .jr-img').get_attribute("src").startswith("blob:"))
+            h.page.wait_for_function("() => !document.querySelector('.jr-photos')", timeout=6000)
+            self.assertNotIn("sw-photos", h.page.evaluate(_IDB_NAMES))
+            h.page.reload(wait_until="domcontentloaded")
+            ui.wait_for_cards()
+            h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
+            entry.first.wait_for(timeout=8000)
+            self.assertEqual(h.page.locator(".jr-photos, #phClearBtn").count(), 0)
+            self.assertFalse(entry.locator(".jr-img").get_attribute("src").startswith("blob:"))
+            self.assertNotIn("sw-photos", h.page.evaluate(_IDB_NAMES))
             h.assert_zero_errors("T4-018")
+
+    def test_t4_019_map_no_straight_line_from_base_and_real_routes_on_diary_map(self) -> None:
+        """0edaeda: a tour without any route shows only its place (no line from the base), the diary map draws the
+        recorded route of the day in its colours and a long recording gap only dashed."""
+        cfg, _loader = _cfg_loader()
+        own_id = "user-tl-2025-09-20"
+        # recorded day: train with a 20 km gap in the points, then a walk in Heidelberg
+        ride = [(49.7476, 8.6206), (49.7000, 8.6300), (49.5200, 8.6600), (49.4100, 8.6900)]
+        walk = [(49.4100, 8.6900), (49.4120, 8.7050), (49.4105, 8.7150)]
+        own = {
+            "id": own_id, "source": "user", "region": "weitere", "category": "eigene", "ring": False,
+            "difficulty": "leicht", "title": {"de": "Ausflug: Heidelberg", "en": "Trip: Heidelberg"},
+            "subtitle": {"de": "20.09.2025", "en": "20/09/2025"}, "places": ["Heidelberg", "Heidelberg"],
+            "transit": {"kind": "curated", "startStop": {"name": "Heidelberg", "lat": 49.4100, "lon": 8.6900},
+                        "endStop": {"name": "Heidelberg", "lat": 49.4100, "lon": 8.6900}, "vias": []},   # same stop: the case of most real own trips
+            "hike": {"hasGpx": False, "distKm": 2.0, "elevGainM": 0, "elevLossM": 0, "walkMin": 0, "poly5": "", "elevProfile": [],
+                     "startCoord": None, "endCoord": None},
+            "durationMin": 300, "plans": {}, "fromTimeline": {"d": "2025-09-20", "part": 0},
+            "recon": {"d": "2025-09-20", "path": "", "legs": [
+                {"m": "rb", "t0": "09:00", "t1": "09:40", "from": "Bickenbach(Bergstr)", "to": "Heidelberg Hbf", "km": 40.0, "line": "RB 68", "p": _enc_poly(ride)},
+                {"m": "stay", "t0": "09:40", "t1": "13:00", "at": "Heidelberg", "walkKm": 2.0, "walk": _enc_poly(walk)},
+            ]},
+        }
+        storage = {
+            "sw:base": json.dumps("karlsruhe"),
+            "sw:done": json.dumps({own_id: "2025-09-20"}),
+            "sw:doneLog": json.dumps({own_id: ["2025-09-20"]}),
+            "sw:userTours": json.dumps([own]),
+            "sw:tlReview": json.dumps({"created": "", "range": [], "days": {}, "items": []}),
+        }
+        paths_js = """() => [...document.querySelectorAll('#map .leaflet-overlay-pane path')].map(p => ({
+            d: p.getAttribute('d') || '', dash: p.getAttribute('stroke-dasharray'), stroke: p.getAttribute('stroke'), fill: p.getAttribute('fill')}))"""
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            _open_diary(h, ui, srv.base_url, storage)
+            # Karte tab, only own tours (catalog tours legitimately start their real route at the base):
+            # no line starts at the base marker (red, Karlsruhe)
+            h.page.locator('.bnav-btn[data-tab="entdecken"]').click()
+            h.page.locator('#pills .pill[data-f="own"]').click()
+            h.page.locator('.bnav-btn[data-tab="karte"]').click()
+            h.page.wait_for_timeout(800)
+            paths = h.page.evaluate(paths_js)
+            base = [p for p in paths if (p["fill"] or "").lower() == "#e11d48"]
+            self.assertEqual(len(base), 1, "base marker not found")
+            m = re.match(r"M([-\d.]+),([-\d.]+)a([\d.]+)", base[0]["d"])
+            self.assertIsNotNone(m)
+            bx, by = float(m.group(1)) + float(m.group(3)), float(m.group(2))
+            from_base = []
+            for p in paths:
+                mm = re.match(r"M([-\d.]+) ([-\d.]+)L", p["d"])
+                if mm and math.hypot(float(mm.group(1)) - bx, float(mm.group(2)) - by) < 3:
+                    from_base.append(p["d"][:60])
+            self.assertEqual(from_base, [], "straight line from the base")
+            self.assertGreaterEqual(sum(1 for p in paths if (p["fill"] or "").lower() == "#0f4c5c"), 1, "the own tour's place marker is missing")
+            # diary map: the recorded route – solid stretches plus exactly one thin dashed gap (> 15 km)
+            h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
+            h.page.locator("#jrMapBtn").click()
+            h.page.wait_for_timeout(1000)
+            paths = h.page.evaluate(paths_js)
+            gaps = [p for p in paths if p["dash"] == "2 7"]
+            walk_lines = [p for p in paths if (p["stroke"] or "").lower() == "#15803d" and not p["dash"] and "L" in p["d"]]
+            self.assertEqual(len(gaps), 1, f"expected one dashed recording gap, got {len(gaps)}")
+            self.assertGreaterEqual(len(walk_lines), 1, "the walk of that day is missing")
+            self.assertGreaterEqual(sum(1 for p in paths if not p["dash"] and "L" in p["d"] and p["stroke"] == gaps[0]["stroke"]), 1,
+                                    "the train stretches before/after the gap are missing")
+            h.assert_zero_errors("T4-019")
