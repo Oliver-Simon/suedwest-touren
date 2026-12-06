@@ -2840,6 +2840,17 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .jr-hl small { display: block; color: var(--text-2); font-size: 12px; }
 .jr-hl b { overflow-wrap: anywhere; }
 .jr-rv-note { margin: 12px 0 0; font-size: 12px; color: var(--text-2); }
+/* year by year: one card per year, scrolls sideways */
+.jr-yrs { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 2px 6px; margin: 0 -2px; max-width: calc(100% + 4px); }
+.jr-yr { flex: 0 0 auto; width: 124px; scroll-snap-align: start; display: grid; gap: 3px; padding: 9px 10px 10px; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.jr-yr[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.jr-yr:hover { background: var(--surface-2); }
+.jr-yr:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jr-yr-y { font-family: var(--font-display); font-size: 18px; font-weight: 700; line-height: 1.1; }
+.jr-yr-bar { display: block; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin: 1px 0 3px; }
+.jr-yr-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); min-width: 3px; }
+.jr-yr-row { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; line-height: 1.35; color: var(--text-2); white-space: nowrap; }
+.jr-yr-row b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .jr-lines .rc-chip { font-size: 10.5px; padding: 3px 5px; }
 .tlr-acts .act { padding: 8px 12px; font-size: 13px; }
 .tl-foot { margin: 22px 0 8px; color: var(--text-2); font-size: 12.5px; }
@@ -3894,6 +3905,10 @@ const I18N = {
     jrRvMonths: "Nach Monaten",
     jrRvYears: "Nach Jahren",
     jrRvColLbl: (lbl, n) => `${lbl}: ${n} ${n === 1 ? "Tour" : "Touren"}`,
+    jrRvStrip: "Jahr für Jahr",
+    jrRvStripGroup: "Alle Jahre im Vergleich – Jahr antippen zum Öffnen",
+    jrRvStripDays: "Tage",
+    jrRvStripLbl: (y, d, tr, car, walk) => `${y}: ${d} ${d === 1 ? "Ausflugstag" : "Ausflugstage"}, ${tr} km Bus & Bahn, ${car} km Auto, ${walk} km zu Fuß`,
     jrRvHigh: "Höhepunkte",
     jrRvFirst: "Erste Tour",
     jrRvLast: "Letzte Tour",
@@ -4299,6 +4314,10 @@ const I18N = {
     jrRvMonths: "By month",
     jrRvYears: "By year",
     jrRvColLbl: (lbl, n) => `${lbl}: ${n} ${n === 1 ? "tour" : "tours"}`,
+    jrRvStrip: "Year by year",
+    jrRvStripGroup: "All years compared – tap a year to open it",
+    jrRvStripDays: "days",
+    jrRvStripLbl: (y, d, tr, car, walk) => `${y}: ${d} ${d === 1 ? "trip day" : "trip days"}, ${tr} km by bus & train, ${car} km by car, ${walk} km on foot`,
     jrRvHigh: "Highlights",
     jrRvFirst: "First outing",
     jrRvLast: "Latest outing",
@@ -5558,6 +5577,61 @@ function tourMiddle(t, fwdEnd, revStart) {
   return out;
 }
 
+const regionCol = t => t.region === "schwarzwald" ? "#6D28D9" : t.region === "pfaelzerwald" ? "#C2410C" : t.region === "odenwald" ? "#15803D" : "#0F4C5C";
+
+/* Diary map (Tagebuch → Karte): your real routes of that year from the Timeline – every day once, each stretch in
+   the colour of its means of transport (as in the year in review), walks green, car dashed. One layer per colour,
+   so even "all years" stays light. Returns the ids of the tours whose day has such a route. */
+function drawDoneRoutes(yr, bounds) {
+  const entries = journalEntries().filter(x => x.d && (yr === "all" || x.d.startsWith(`${yr}-`)));
+  const idx = buildJournalIndex(entries);
+  const daySeen = new Map();          // same day, same stretches (several tours on one day) → drawn once
+  const byStyle = new Map();
+  const withRoute = new Set();
+  for (const x of entries) {
+    const legs = idx.legsFor(x.t.id, x.d);
+    if (!legs.length) continue;
+    const sig = `${x.d}|${legs.map(lg => `${lg.m}${lg.t0 || ""}${lg.t1 || ""}`).join(",")}`;
+    let drawn = daySeen.get(sig);
+    if (drawn === undefined) {
+      drawn = false;
+      for (const lg of legs) {
+        const ride = rcIsRide(lg);
+        const pts = decodePoly((ride ? lg.p : lg.walk) || "");
+        if (pts.length < 2) continue;
+        const key = !ride ? "walk" : lg.m === "car" ? "car" : rcCol(lg.m);
+        if (!byStyle.has(key)) byStyle.set(key, {solid: [], gaps: []});
+        const sty = byStyle.get(key);
+        // the phone recorded few points (fast trains, tunnels): long jumps only thin and dashed, not as a real route
+        let run = [pts[0]];
+        for (let i = 1; i < pts.length; i++) {
+          if (haversineM(pts[i - 1], pts[i]) > DONE_GAP_M) {
+            if (run.length >= 2) sty.solid.push(run);
+            sty.gaps.push([pts[i - 1], pts[i]]);
+            run = [pts[i]];
+          } else run.push(pts[i]);
+        }
+        if (run.length >= 2) sty.solid.push(run);
+        drawn = true;
+      }
+      daySeen.set(sig, drawn);
+    }
+    if (drawn) withRoute.add(x.t.id);
+  }
+  // car and walks underneath, rides on top
+  const order = k => k === "car" ? 0 : k === "walk" ? 1 : 2;
+  [...byStyle.keys()].sort((a, b) => order(a) - order(b)).forEach(key => {
+    const color = key === "car" ? RC_COL.car : key === "walk" ? RC_COL.walk : key;
+    const {solid, gaps} = byStyle.get(key);
+    if (gaps.length) overviewGroup.addLayer(L.polyline(gaps, {color, weight: 1.5, opacity: 0.5, dashArray: "2 7", interactive: false}));
+    if (solid.length) overviewGroup.addLayer(L.polyline(solid, {color, weight: key === "walk" ? 3 : 3.5, opacity: key === "car" ? 0.7 : 0.85,
+      dashArray: key === "car" ? "6 7" : null, lineCap: "round", interactive: false}));
+    [...solid, ...gaps].forEach(c => { if (bounds) c.forEach(q => bounds.extend(q)); });
+  });
+  return withRoute;
+}
+const DONE_GAP_M = 15000;
+
 /* Karte tab: "Nur diese Route" – only one tour with all lines, transfers and its middle stage */
 function setMapFocus(id) {
   state.mapFocusId = id && BY_ID[id] ? id : null;
@@ -5591,6 +5665,8 @@ function drawOverview() {
   overviewGroup.addLayer(baseMarker);
 
   const isKarte = state.tab === "karte" && !state.sel;
+  // routes do not move the view (a trip to Paris would shrink the whole region) – the tours' places do
+  const withRoute = isKarte && state.mapDone ? drawDoneRoutes(state.mapDone, null) : new Set();
   vis.forEach(t => {
     const h = t.hike || {};
     const title = tourTitle(t);
@@ -5600,6 +5676,9 @@ function drawOverview() {
     if (hasGpx) {
       pts = hikePolyPts(t);
       col = "#15803d";
+    } else if (withRoute.has(t.id)) {
+      // diary map: your real route of that day is drawn already – no plan from the base on top, just the place
+      col = regionCol(t);
     } else {
       const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
       const pieces = [];
@@ -5625,15 +5704,14 @@ function drawOverview() {
       rev.forEach(s => addPts(getSegmentCoords(s, t.transit?.endStop, bInfo), hasRealPoly(s)));
       flush();
       pts = pieces.length === 1 ? pieces[0] : pieces;
-      col = t.region === "schwarzwald" ? "#6D28D9" : t.region === "pfaelzerwald" ? "#C2410C" : t.region === "odenwald" ? "#15803D" : "#0F4C5C";
+      col = regionCol(t);
     }
-    if (pts.length < 2 && t.transit?.startStop?.lat != null) {
-      const ss = t.transit.startStop;
-      const es = t.transit.endStop || ss;
-      // done map: no straight line from home, just the place itself
-      pts = state.mapDone && state.tab === "karte"
-        ? [[Number(ss.lat), Number(ss.lon)], [Number(es.lat), Number(es.lon)]]
-        : [[bInfo.lat, bInfo.lon], [Number(ss.lat), Number(ss.lon)], [Number(es.lat), Number(es.lon)]];
+    if (pts.length < 2 && ptOf(t.transit?.startStop)) {
+      // no usable route in the data (e.g. own Timeline trips without a plan): never a straight line from the base
+      // across the map, just the place itself – start → end stop only if they are close together
+      const ss = ptOf(t.transit.startStop);
+      const es = ptOf(t.transit.endStop) || ss;
+      pts = haversineM(ss, es) <= STRAIGHT_MAX_M ? [ss, es] : [ss, ss];
     }
     if (pts.length >= 2) {
       const baseWeight = hasGpx ? 3.5 : 2.5;
@@ -9787,7 +9865,25 @@ function jrYearStats(list, idx) {
   st.legDays = legDays.size;
   return st;
 }
-function jrReviewHTML(list, yr, idx, stats) {
+/* all years side by side (newest first, like the year chips): trip days, km by bus & train, car, on foot – tap opens the year */
+function jrYearsStripHTML(rows, yr) {
+  if (!rows || rows.length < 2) return "";
+  const tDict = T();
+  const loc = state.lang === "en" ? "en-GB" : "de-DE";
+  const n0 = v => Math.round(v).toLocaleString(loc);
+  const mx = Math.max(1, ...rows.map(r => r.st.days));
+  const row = (lbl, v) => `<span class="jr-yr-row"><span>${lbl}</span><b>${esc(v)}</b></span>`;
+  return `<h2>${esc(tDict.jrRvStrip)}</h2><div class="jr-yrs" role="group" aria-label="${esc(tDict.jrRvStripGroup)}">${rows.map(({y, st}) => {
+    const transit = ["train", "tram", "bus", "ferry"].reduce((a, g) => a + (st.km[g] || 0), 0);
+    const car = st.km.car || 0, walk = st.km.walk || 0;
+    return `<button type="button" class="jr-yr" data-jr-pick="${esc(y)}" aria-pressed="${String(yr) === String(y)}" aria-label="${esc(tDict.jrRvStripLbl(y, st.days, n0(transit), n0(car), n0(walk)))}">
+      <span class="jr-yr-y" aria-hidden="true">${esc(y)}</span>
+      <span class="jr-yr-bar" aria-hidden="true"><i style="width:${Math.max(3, Math.round(st.days / mx * 100))}%"></i></span>
+      <span aria-hidden="true">${row(esc(tDict.jrRvStripDays), st.days)}${row(`<span aria-hidden="true">🚆</span>`, `${n0(transit)} km`)}${row(`<span aria-hidden="true">🚗</span>`, `${n0(car)} km`)}${row(`<span aria-hidden="true">🥾</span>`, `${n0(walk)} km`)}</span>
+    </button>`;
+  }).join("")}</div>`;
+}
+function jrReviewHTML(list, yr, idx, stats, yearRows) {
   const tDict = T();
   const st = stats || jrYearStats(list, idx);
   if (!st.days) return "";
@@ -9846,7 +9942,7 @@ function jrReviewHTML(list, yr, idx, stats) {
   const title = yr === "all" ? tDict.jrReviewAll : tDict.jrReview(yr);
   return `<details class="jr-review" id="jrReview"${state.jrReviewOpen ? " open" : ""}>
     <summary><span aria-hidden="true">📊</span><span>${esc(title)}<br><small>${esc(tDict.jrReviewSub(st.tours, st.days, st.undated))}</small></span></summary>
-    <div class="jr-rv">${tiles}${modes}${lines}${cols}${highlights}${note}</div>
+    <div class="jr-rv">${tiles}${jrYearsStripHTML(yearRows, yr)}${modes}${lines}${cols}${highlights}${note}</div>
   </details>`;
 }
 function renderJournalView() {
@@ -9884,6 +9980,9 @@ function renderJournalView() {
   const monthLbl = key => key ? new Date(`${key}-15T12:00:00`).toLocaleDateString(loc, {month: "long", year: "numeric"}) : tDict.jrNoDate;
   const idx = buildJournalIndex(list);
   const st = jrYearStats(list, idx);
+  // every year's numbers for the "year by year" strip (same calculation as the review of that year)
+  const idxAll = yr === "all" ? idx : buildJournalIndex(all);
+  const yearRows = years.map(y => ({y, st: jrYearStats(all.filter(x => x.d.startsWith(`${y}-`)), idxAll)}));
   const tl = groups.map(g => `<section class="jr-group"><h2 class="jr-mhead">${esc(monthLbl(g.key))} <span class="chip">${g.items.length}</span></h2><ol class="jr-tl">${g.items.map(x => jrEntryHTML(x, idx)).join("")}</ol></section>`).join("");
   const chip = (v, l) => `<button type="button" data-jr-year="${v}" aria-pressed="${String(yr) === String(v)}">${esc(l)}</button>`;
   view.innerHTML = `<div class="saved-shell jr-shell">
@@ -9892,11 +9991,18 @@ function renderJournalView() {
     ${tlBox}
     <div class="tl-filters jr-years">${years.map(y => chip(y, String(y))).join("")}${chip("all", tDict.jrAll)}</div>
     ${jrStatsHTML(list, st)}
-    ${jrReviewHTML(list, yr, idx, st)}
+    ${jrReviewHTML(list, yr, idx, st, yearRows)}
     ${yr === "all" ? "" : jrCalendarHTML(yr, list)}
     ${yr !== "all" && undated.length ? `<p class="jr-note">${esc(tDict.jrNoDateNote(undated.length))}</p>` : ""}
     <div class="jr-timeline">${tl}</div>
   </div>`;
+  jrStripToCurrent(view);
+}
+/* the chosen year's card in view – sideways only, the page itself must not jump */
+function jrStripToCurrent(view) {
+  const strip = view && view.querySelector(".jr-yrs");
+  const cur = strip && strip.querySelector('.jr-yr[aria-pressed="true"]');
+  if (cur && strip.clientWidth) strip.scrollLeft = Math.max(0, cur.offsetLeft - strip.offsetLeft - 8);
 }
 $("#journalView")?.addEventListener("click", e => {
   if (e.target.closest("#jrTlBtn")) { setTab("gemerkt"); openTlReview(); return; }
@@ -9905,6 +10011,12 @@ $("#journalView")?.addEventListener("click", e => {
     setTab("karte");
     state.mapDone = yr;
     setMapFocus(null);
+    return;
+  }
+  const yp = e.target.closest("[data-jr-pick]");
+  if (yp) {
+    state.jrYear = Number(yp.dataset.jrPick);
+    renderJournalView();
     return;
   }
   const yb = e.target.closest("[data-jr-year]");
@@ -9928,7 +10040,10 @@ $("#journalView")?.addEventListener("click", e => {
   if (entry) openTour(entry.dataset.savedId);
 });
 $("#journalView")?.addEventListener("toggle", e => {
-  if (e.target && e.target.id === "jrReview") state.jrReviewOpen = e.target.open;
+  if (e.target && e.target.id === "jrReview") {
+    state.jrReviewOpen = e.target.open;
+    if (e.target.open) jrStripToCurrent($("#journalView"));
+  }
 }, true);
 $("#journalView")?.addEventListener("keydown", e => {
   if (e.key !== "Enter" && e.key !== " ") return;
