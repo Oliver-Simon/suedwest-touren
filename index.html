@@ -2840,6 +2840,30 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .jr-hl small { display: block; color: var(--text-2); font-size: 12px; }
 .jr-hl b { overflow-wrap: anywhere; }
 .jr-rv-note { margin: 12px 0 0; font-size: 12px; color: var(--text-2); }
+/* your own photos */
+.ph-box .ph-day + .ph-day { margin-top: 10px; }
+.ph-day-lbl { font-size: 12.5px; color: var(--text-2); margin: 0 0 6px; }
+.ph-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ph-th { display: block; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--surface-2); aspect-ratio: 1; cursor: pointer; min-width: 0; }
+.ph-th img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ph-th:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.jr-photos { display: flex; gap: 5px; margin-top: 7px; align-items: center; }
+.jr-photos .ph-th.sm { width: 46px; height: 46px; flex: 0 0 auto; border-radius: 8px; }
+.ph-more { font-size: 12.5px; font-weight: 600; color: var(--text-2); padding: 0 4px; }
+.jr-ph-note { margin: 18px 0 4px; font-size: 12.5px; color: var(--text-2); display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
+.jr-ph-note .link-btn { padding: 6px 4px; min-height: 0; font-size: 12.5px; }
+.ph-pin { background: none; border: 0; }
+.leaflet-marker-icon.ph-pin img { width: 100%; height: 100%; max-width: none; max-height: none; box-sizing: border-box; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); object-fit: cover; display: block; background: #ddd; }
+.ph-view { position: fixed; inset: 0; z-index: 4000; background: rgba(0,0,0,.94); display: flex; align-items: center; justify-content: center; }
+.ph-view[hidden] { display: none; }
+.ph-img { max-width: 100%; max-height: calc(100% - 96px); object-fit: contain; user-select: none; }
+.ph-x { position: absolute; top: max(10px, env(safe-area-inset-top)); right: 10px; width: 44px; height: 44px; border-radius: 22px; border: 0; background: rgba(255,255,255,.16); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.ph-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; background: rgba(255,255,255,.12); color: #fff; font-size: 34px; cursor: pointer; border-radius: 10px; }
+.ph-nav.prev { left: 6px; } .ph-nav.next { right: 6px; }
+.ph-nav[hidden] { display: none; }
+.ph-x:focus-visible, .ph-nav:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ph-cap { position: absolute; left: 12px; right: 12px; bottom: max(14px, env(safe-area-inset-bottom)); color: #fff; font-size: 13.5px; text-align: center; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+body.ph-open { overflow: hidden; }
 .jr-lines .rc-chip { font-size: 10.5px; padding: 3px 5px; }
 .tlr-acts .act { padding: 8px 12px; font-size: 13px; }
 .tl-foot { margin: 22px 0 8px; color: var(--text-2); font-size: 12.5px; }
@@ -3895,6 +3919,16 @@ const I18N = {
     jrRvYears: "Nach Jahren",
     jrRvColLbl: (lbl, n) => `${lbl}: ${n} ${n === 1 ? "Tour" : "Touren"}`,
     jrRvHigh: "Höhepunkte",
+    phTitle: n => `Deine Fotos (${n})`,
+    phOpenLbl: (d, t) => `Foto vom ${d}${t ? `, ${t} Uhr` : ""} öffnen`,
+    phDialog: "Dein Foto",
+    phCloseLbl: "Foto schließen",
+    phPrev: "Vorheriges Foto",
+    phNext: "Nächstes Foto",
+    phStored: n => `${n} ${n === 1 ? "eigenes Foto" : "eigene Fotos"} auf diesem Gerät`,
+    phClear: "Fotos entfernen",
+    phClearConfirm: "Alle eigenen Fotos aus der App entfernen? Die Originale auf dem Handy bleiben erhalten.",
+    phCleared: "Fotos entfernt",
     jrRvFirst: "Erste Tour",
     jrRvLast: "Letzte Tour",
     jrRvLongest: "Längster Weg zu Fuß",
@@ -4300,6 +4334,16 @@ const I18N = {
     jrRvYears: "By year",
     jrRvColLbl: (lbl, n) => `${lbl}: ${n} ${n === 1 ? "tour" : "tours"}`,
     jrRvHigh: "Highlights",
+    phTitle: n => `Your photos (${n})`,
+    phOpenLbl: (d, t) => `Open photo from ${d}${t ? `, ${t}` : ""}`,
+    phDialog: "Your photo",
+    phCloseLbl: "Close photo",
+    phPrev: "Previous photo",
+    phNext: "Next photo",
+    phStored: n => `${n} of your ${n === 1 ? "photo" : "photos"} on this device`,
+    phClear: "Remove photos",
+    phClearConfirm: "Remove all your photos from the app? The originals on your phone stay.",
+    phCleared: "Photos removed",
     jrRvFirst: "First outing",
     jrRvLast: "Latest outing",
     jrRvLongest: "Longest walk",
@@ -4774,6 +4818,8 @@ let state = {
   remindLead: 15
 };
 if (!["wd", "sa", "so"].includes(state.day)) state.day = "wd";
+// your own photos – private, only in this device's IndexedDB (imported from the private photo pipeline, never in the build)
+const PH = {byTour: Object.create(null), cover: Object.create(null), byId: new Map(), urls: new Map(), count: 0, bytes: 0, box: null};
 
 let HOME = store.get("home", null);
 if (!HOME || typeof HOME.lat !== "number" || Number.isNaN(HOME.lat) || typeof HOME.lon !== "number" || Number.isNaN(HOME.lon)) {
@@ -5609,6 +5655,17 @@ function drawDoneRoutes(yr, bounds) {
       dashArray: key === "car" ? "6 7" : null, lineCap: "round", interactive: false}));
     [...solid, ...gaps].forEach(c => { if (bounds) c.forEach(q => bounds.extend(q)); });
   });
+  // your photos of that year: one pin per tour and day (its middle photo) – the viewer then shows all of them
+  const seenPh = new Set();
+  const yearPh = [];
+  for (const x of entries) {
+    const k = `${x.t.id}|${x.d}`;
+    if (seenPh.has(k)) continue;
+    seenPh.add(k);
+    const list = phFor(x.t.id, x.d).filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+    if (list.length) yearPh.push(list[Math.floor(list.length / 2)]);
+  }
+  phPins(overviewGroup, yearPh, 26);
   return withRoute;
 }
 const DONE_GAP_M = 15000;
@@ -5949,7 +6006,7 @@ function sheetCardHTML(t) {
   const h = t.hike || {};
   const rk = ["pfaelzerwald", "schwarzwald", "odenwald"].includes(t.region) ? t.region : "weitere";
   const regLbl = tDict.reg[t.region] || t.region || "";
-  const imgSrc = t.img || `img/${t.id}.jpg`;
+  const imgSrc = tourImgSrc(t);
   const selCls = t.id === state.mapSelectedId ? " is-selected" : "";
   const sw = getSelectedWindow(t, state.base, state.day);
   const rideMin = sw.fwd.length ? minDiff(sw.fwd[0].dep, sw.fwd[sw.fwd.length - 1].arr) : 0;
@@ -6173,6 +6230,7 @@ function drawSingle(t) {
       if (pts.length >= 2) singleGroup.addLayer(L.polyline(pts, {color: "#D6336C", weight: 3.5, opacity: 0.95, dashArray: "7 6", interactive: false}));
     });
   }
+  phPins(singleGroup, phFor(t.id));
   currentBounds = bounds;
   buildMapSteps(t, stepBuckets, fwd, rev);
   setTimeout(updateLineLabels, 0);
@@ -6537,7 +6595,7 @@ function cardHTML(t) {
   const rk = ["pfaelzerwald", "schwarzwald", "odenwald"].includes(t.region) ? t.region : "weitere";
   const regLbl = tDict.reg[t.region] || t.region || "";
   const baseTag = state.base === "karlsruhe" ? "ab KA" : "ab JG";
-  const imgSrc = t.img || `img/${t.id}.jpg`;
+  const imgSrc = tourImgSrc(t);
   const loopBadge = isClosedLoopHike(t) ? tDict.loopHikeBadge : tDict.roundTripBadge;
 
   const chips = [
@@ -6666,7 +6724,7 @@ function renderDiscoverHighlights(vis) {
   const hDep = hw.fwd[0]?.dep || "–";
   const hArr = hw.rev[hw.rev.length - 1]?.arr || "–";
   const hh = hero.hike || {};
-  const hImg = hero.img || `img/${hero.id}.jpg`;
+  const hImg = tourImgSrc(hero);
   const hReg = tDict.reg[hero.region] || hero.region || "";
   const hRk = ["pfaelzerwald", "schwarzwald", "odenwald"].includes(hero.region) ? hero.region : "weitere";
   const hmm = m => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, "0")}`;
@@ -6682,7 +6740,7 @@ function renderDiscoverHighlights(vis) {
         const w = getSelectedWindow(t, state.base, state.day);
         const dep = w.fwd[0]?.dep || "–";
         const h = t.hike || {};
-        const img = t.img || `img/${t.id}.jpg`;
+        const img = tourImgSrc(t);
         const rk = ["pfaelzerwald", "schwarzwald", "odenwald"].includes(t.region) ? t.region : "weitere";
         const meta = [dep];
         if (h.distKm) meta.push(`${Number(h.distKm).toFixed(1).replace(".", ",")} km`);
@@ -6904,7 +6962,7 @@ function savedCardHTML(t) {
   const h = t.hike || {};
   const rk = ["pfaelzerwald", "schwarzwald", "odenwald"].includes(t.region) ? t.region : "weitere";
   const regLbl = tDict.reg[t.region] || t.region || "";
-  const imgSrc = t.img || `img/${t.id}.jpg`;
+  const imgSrc = tourImgSrc(t);
   const hikeTxt = (h.hasGpx && h.distKm)
     ? `🥾 ${Number(h.distKm).toFixed(1).replace(".", ",")} km · ↗ ${Math.round(Number(h.elevGainM || 0))} hm`
     : (tDict.diff[t.difficulty] || t.difficulty || "leicht");
@@ -8058,6 +8116,7 @@ function webUrl(u) {
   return /^https?:\/\/[^\s"'<>]+$/i.test(String(u || "")) ? String(u) : "";
 }
 function creditHTML(t) {
+  if (phOwn(PH.cover, t.id)) return "";             // your own photo is the cover: nothing to credit
   if (t.source === "user" && !t.photo) return "";   // own tours: placeholder graphic, no photo to credit
   const c = t.imgCredit || {};
   const page = webUrl(c.page) || "https://commons.wikimedia.org/";
@@ -8721,7 +8780,7 @@ function renderDetailInner(t) {
   const stayMin = (fwd.length && rev.length) ? Math.max(0, minDiff(fwdArr, revDep)) : 0;
   const diffLbl = tDict.diff[t.difficulty] || t.difficulty || "leicht";
   const regLbl = tDict.reg[t.region] || t.region || "";
-  const imgSrc = t.img || `img/${t.id}.jpg`;
+  const imgSrc = tourImgSrc(t);
 
   const loopBadge = isClosedLoopHike(t) ? tDict.loopHikeBadge : tDict.roundTripBadge;
   const hasKm = Number(h.distKm) > 0;
@@ -8982,6 +9041,7 @@ function renderDetailInner(t) {
 
     <div class="dt-pager" id="dtPager">
       <section class="dt-page" id="dtPage-tag" data-page="tag" role="tabpanel">
+        ${phBoxHTML(t)}
         ${rcBoxHTML(t)}
         ${fallback ? `<div class="box"><span class="chip warn">${esc(tDict.unroutableNotice(reason))}</span></div>` : ""}
         ${kpiHtml}
@@ -9728,11 +9788,12 @@ function jrEntryHTML(x, idx) {
   return `<li class="jr-entry" data-saved-id="${esc(t.id)}" data-jr-day="${esc(x.d)}" role="button" tabindex="0">
     <div class="jr-when">${dt ? `<b>${dt.getDate()}</b><span>${esc(dt.toLocaleDateString(loc, {weekday: "short"}).replace(/\.$/, ""))}</span>` : `<span>–</span>`}</div>
     <div class="jr-card">
-      <img class="jr-img" src="${esc(t.img || `img/${t.id}.jpg`)}" alt="" loading="lazy" decoding="async" width="64" height="56">
+      <img class="jr-img" src="${esc(tourImgSrc(t))}" alt="" loading="lazy" decoding="async" width="64" height="56">
       <div class="jr-body">
         <div class="jr-title">${esc(tourTitle(t))}</div>
         <div class="jr-meta">${esc(meta)}${dd.length > 1 ? ` <span class="jr-tag">↻ ${dd.length}×</span>` : ""}${t.fromTimeline ? ` <span class="jr-tag">🕘 ${esc(tDict.jrFromTl)}</span>` : ""}</div>
         ${legs.length ? rcChipsHTML(legs, 7).replace('class="rc-chips"', 'class="rc-chips jr-lines"') : ""}
+        ${phRowHTML(t.id, x.d)}
       </div>
     </div>
   </li>`;
@@ -9955,6 +10016,7 @@ function renderJournalView() {
     ${yr === "all" ? "" : jrCalendarHTML(yr, list)}
     ${yr !== "all" && undated.length ? `<p class="jr-note">${esc(tDict.jrNoDateNote(undated.length))}</p>` : ""}
     <div class="jr-timeline">${tl}</div>
+    ${phNoteHTML()}
   </div>`;
 }
 $("#journalView")?.addEventListener("click", e => {
@@ -10365,6 +10427,245 @@ function rcDraw(group, legs, bounds) {
     if (bounds) bounds.extend(L.latLngBounds(pts));
   });
 }
+/* ---------- your own photos: up to 8 per trip day, imported privately into this device's IndexedDB ----------
+   Nothing of it is in the build: the private pipeline (photos/ outside the repo) pushes small WebP previews via
+   swPhotosImport(); without stored photos every function here returns nothing. */
+const PH_DB = "sw-photos";
+function phReq(r) { return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+function phTx(tx) { return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onabort = () => rej(tx.error || new Error("abort")); tx.onerror = () => rej(tx.error); }); }
+function phOpen() {
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open(PH_DB, 1);
+    rq.onupgradeneeded = () => {
+      const db = rq.result;
+      if (!db.objectStoreNames.contains("photos")) db.createObjectStore("photos", {keyPath: "id"});
+      if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
+    };
+    rq.onsuccess = () => res(rq.result);
+    rq.onerror = () => rej(rq.error);
+    rq.onblocked = () => rej(new Error("blocked"));
+  });
+}
+async function phExists() {
+  if (!window.indexedDB || typeof indexedDB.databases !== "function") return false;
+  try { return (await indexedDB.databases()).some(d => d && d.name === PH_DB); } catch (e) { return false; }
+}
+function phIndex(recs, covers) {
+  PH.urls.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) {} });
+  PH.urls = new Map(); PH.byTour = Object.create(null); PH.cover = Object.create(null); PH.byId = new Map(); PH.count = 0; PH.bytes = 0;
+  for (const r of recs || []) {
+    if (!r || typeof r.id !== "string" || !ownVal(BY_ID, r.tour) || parseIsoDate(r.d) === null || !(r.s || r.m)) continue;
+    (PH.byTour[r.tour] = PH.byTour[r.tour] || []).push(r);
+    PH.byId.set(r.id, r);
+    PH.count++;
+    PH.bytes += (r.s ? r.s.size : 0) + (r.m ? r.m.size : 0);
+  }
+  for (const k of Object.keys(PH.byTour)) PH.byTour[k].sort((a, b) => `${a.d} ${a.t}`.localeCompare(`${b.d} ${b.t}`));
+  for (const [tid, pid] of Object.entries(covers && typeof covers === "object" ? covers : {})) {
+    const r = PH.byId.get(pid);
+    if (r && r.tour === tid) PH.cover[tid] = r;
+  }
+}
+async function phLoad() {
+  if (!(await phExists())) { if (PH.count) { phIndex([], {}); phRefreshViews(); } return; }
+  let db;
+  try {
+    db = await phOpen();
+    const tx = db.transaction(["photos", "meta"], "readonly");
+    const [recs, covers] = await Promise.all([phReq(tx.objectStore("photos").getAll()), phReq(tx.objectStore("meta").get("covers"))]);
+    phIndex(recs, covers || {});
+  } catch (e) {
+    phIndex([], {});
+  } finally { if (db) db.close(); }
+  phRefreshViews();
+}
+function phRefreshViews() {
+  try {
+    renderTabViews();
+    if (state.sel && ownVal(BY_ID, state.sel)) renderDetail(BY_ID[state.sel]);
+    else { renderList(); drawOverview(); if (state.tab === "karte") renderMapSheet(); }
+  } catch (e) {}
+}
+function phUrl(r, size) {
+  const k = `${r.id}|${size}`;
+  let u = PH.urls.get(k);
+  if (!u) {
+    const b = size === "s" ? (r.s || r.m) : (r.m || r.s);
+    if (!b) return "";
+    u = URL.createObjectURL(b);
+    PH.urls.set(k, u);
+  }
+  return u;
+}
+// hoisted on purpose: tour cards may render before the later const helpers (ownVal) exist
+function phOwn(o, k) { return o != null && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; }
+function phFor(tid, d) {
+  const a = phOwn(PH.byTour, tid) || [];
+  return d ? a.filter(r => r.d === d) : a;
+}
+function tourImgSrc(t) {
+  const c = t && phOwn(PH.cover, t.id);
+  return c ? phUrl(c, "m") : (t.img || `img/${t.id}.jpg`);
+}
+function phThumb(r, cls) {
+  return `<button type="button" class="ph-th${cls ? ` ${cls}` : ""}" data-ph="${esc(r.id)}" aria-label="${esc(T().phOpenLbl(tlFmtDate(r.d), r.t))}"><img src="${esc(phUrl(r, "s"))}" alt="" loading="lazy" decoding="async"></button>`;
+}
+function phBoxHTML(t) {
+  const all = phFor(t.id);
+  if (!all.length) return "";
+  const byDay = new Map();
+  all.forEach(r => byDay.set(r.d, [...(byDay.get(r.d) || []), r]));
+  const days = [...byDay.keys()].sort().reverse();
+  return `<div class="box ph-box">
+    <div class="box-head"><h4>📷 ${esc(T().phTitle(all.length))}</h4></div>
+    ${days.map(d => `<div class="ph-day"><div class="ph-day-lbl">${esc(tlFmtDate(d, true))}</div><div class="ph-grid">${byDay.get(d).map(r => phThumb(r)).join("")}</div></div>`).join("")}
+  </div>`;
+}
+function phRowHTML(tid, d) {
+  const ph = d ? phFor(tid, d) : [];
+  if (!ph.length) return "";
+  return `<div class="jr-photos">${ph.slice(0, 4).map(r => phThumb(r, "sm")).join("")}${ph.length > 4 ? `<span class="ph-more" aria-hidden="true">+${ph.length - 4}</span>` : ""}</div>`;
+}
+function phNoteHTML() {
+  if (!PH.count) return "";
+  return `<p class="jr-ph-note">📷 ${esc(T().phStored(PH.count))} · <button type="button" class="link-btn" id="phClearBtn">${esc(T().phClear)}</button></p>`;
+}
+function phPins(group, list, size) {
+  const px = size || 30;
+  (list || []).forEach(r => {
+    if (!Number.isFinite(r.lat) || !Number.isFinite(r.lon)) return;
+    const icon = L.divIcon({className: "ph-pin", html: `<img src="${esc(phUrl(r, "s"))}" alt="">`, iconSize: [px, px], iconAnchor: [px / 2, px / 2]});
+    const m = L.marker([r.lat, r.lon], {icon, keyboard: false, title: T().phOpenLbl(tlFmtDate(r.d), r.t), zIndexOffset: 500});
+    m.on("click", e => { if (e && e.originalEvent) L.DomEvent.stopPropagation(e); phOpenBox(r.id); });
+    group.addLayer(m);
+  });
+}
+/* full-size viewer: the photos of that tour, swipe or arrows to go on, back gesture / Esc closes */
+function phIsOpen() { return Boolean(PH.box && !PH.box.el.hidden); }
+function phOpenBox(id) {
+  const r = PH.byId.get(id);
+  if (!r) return;
+  if (!PH.box) {
+    const el = document.createElement("div");
+    el.className = "ph-view";
+    el.hidden = true;
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.innerHTML = `<button type="button" class="ph-x" data-phx="close"></button><button type="button" class="ph-nav prev" data-phx="prev">‹</button><img class="ph-img" alt=""><button type="button" class="ph-nav next" data-phx="next">›</button><div class="ph-cap" aria-live="polite"></div>`;
+    document.body.appendChild(el);
+    el.addEventListener("click", e => {
+      const b = e.target.closest("[data-phx]");
+      if (b) { e.stopPropagation(); b.dataset.phx === "close" ? phCloseBox() : phStep(b.dataset.phx === "next" ? 1 : -1); return; }
+      if (e.target === el) phCloseBox();
+    });
+    let x0 = null;
+    el.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, {passive: true});
+    el.addEventListener("touchend", e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 45) phStep(dx < 0 ? 1 : -1); }, {passive: true});
+    PH.box = {el, list: [], i: 0, back: null};
+  }
+  PH.box.list = phFor(r.tour);
+  PH.box.i = Math.max(0, PH.box.list.findIndex(x => x.id === id));
+  PH.box.back = document.activeElement;
+  PH.box.el.hidden = false;
+  document.body.classList.add("ph-open");
+  phShow();
+  PH.box.el.querySelector(".ph-x").focus();
+}
+function phShow() {
+  const b = PH.box, r = b.list[b.i], tDict = T();
+  if (!r) return;
+  const t = ownVal(BY_ID, r.tour);
+  b.el.setAttribute("aria-label", tDict.phDialog);
+  b.el.querySelector(".ph-img").src = phUrl(r, "m");
+  b.el.querySelector(".ph-cap").textContent = [t ? tourTitle(t) : "", tlFmtDate(r.d, true) + (r.t ? ` · ${r.t}` : ""), `${b.i + 1}/${b.list.length}`].filter(Boolean).join(" · ");
+  const x = b.el.querySelector(".ph-x"); x.textContent = "×"; x.setAttribute("aria-label", tDict.phCloseLbl);
+  const p = b.el.querySelector(".prev"), n = b.el.querySelector(".next");
+  p.setAttribute("aria-label", tDict.phPrev); n.setAttribute("aria-label", tDict.phNext);
+  p.hidden = b.list.length < 2; n.hidden = b.list.length < 2;
+}
+function phStep(dir) {
+  const b = PH.box;
+  if (!b || b.list.length < 2) return;
+  b.i = (b.i + dir + b.list.length) % b.list.length;
+  phShow();
+}
+function phCloseBox() {
+  if (!phIsOpen()) return;
+  PH.box.el.hidden = true;
+  PH.box.el.querySelector(".ph-img").removeAttribute("src");
+  document.body.classList.remove("ph-open");
+  try { if (PH.box.back && document.contains(PH.box.back)) PH.box.back.focus(); } catch (e) {}
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-ph]");
+  if (b) { e.preventDefault(); e.stopPropagation(); phOpenBox(b.dataset.ph); return; }
+  if (e.target.closest && e.target.closest("#phClearBtn")) {
+    e.preventDefault(); e.stopPropagation();
+    if (confirm(T().phClearConfirm)) swPhotosClear().then(() => toast(T().phCleared));
+  }
+}, true);
+document.addEventListener("keydown", e => {
+  if (!phIsOpen()) return;
+  if (e.key === "Escape") { e.preventDefault(); phCloseBox(); }
+  else if (e.key === "ArrowRight") phStep(1);
+  else if (e.key === "ArrowLeft") phStep(-1);
+}, true);
+function phBlob(v) {
+  const m = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(typeof v === "string" ? v : "");
+  if (!m) return null;
+  const bin = atob(m[2]);
+  const a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], {type: m[1]});
+}
+/* import one chunk {kind: "sw-photos", photos: [...], covers?, reset?} – called by the private pipeline via DevTools.
+   Answers {ok, stored, skipped, total, usage, quota} or {ok: false, error: "quota" | …} when the storage is full. */
+window.swPhotosImport = async function (chunk) {
+  if (!chunk || chunk.kind !== "sw-photos" || !Array.isArray(chunk.photos)) return {ok: false, error: "bad-file"};
+  if (!window.indexedDB) return {ok: false, error: "no-indexeddb"};
+  const recs = [];
+  let skipped = 0;
+  for (const p of chunk.photos) {
+    const lat = Number(p && p.lat), lon = Number(p && p.lon);
+    const s = p && phBlob(p.s), m = p && phBlob(p.m);
+    if (!p || typeof p.id !== "string" || !p.id || !ownVal(BY_ID, p.tour) || parseIsoDate(p.d) === null || !(s || m)) { skipped++; continue; }
+    recs.push({id: p.id, tour: p.tour, d: p.d, t: /^\d\d:\d\d$/.test(p.t || "") ? p.t : "", lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null,
+      w: Number(p.w) || 0, h: Number(p.h) || 0, s, m});
+  }
+  let db;
+  try {
+    if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (e) {} }
+    db = await phOpen();
+    const tx = db.transaction(["photos", "meta"], "readwrite");
+    const done = phTx(tx);
+    if (chunk.reset) { tx.objectStore("photos").clear(); tx.objectStore("meta").delete("covers"); }
+    recs.forEach(r => tx.objectStore("photos").put(r));
+    if (chunk.covers && typeof chunk.covers === "object") {
+      const cv = {};
+      for (const [k, v] of Object.entries(chunk.covers)) if (ownVal(BY_ID, k) && typeof v === "string") cv[k] = v;
+      tx.objectStore("meta").put(cv, "covers");
+    }
+    await done;
+  } catch (e) {
+    const quota = e && (e.name === "QuotaExceededError" || /quota/i.test(String(e.message || "")));
+    return {ok: false, error: quota ? "quota" : String((e && (e.name || e.message)) || e), stored: 0};
+  } finally { if (db) db.close(); }
+  await phLoad();
+  const est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+  return {ok: true, stored: recs.length, skipped, total: PH.count, bytes: PH.bytes, usage: est ? est.usage : null, quota: est ? est.quota : null};
+};
+window.swPhotosStats = async function () {
+  const est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+  return {total: PH.count, bytes: PH.bytes, covers: Object.keys(PH.cover).length, usage: est ? est.usage : null, quota: est ? est.quota : null};
+};
+setTimeout(() => { phLoad(); }, 0);
+window.swPhotosClear = async function () {
+  phCloseBox();
+  if (window.indexedDB) await new Promise(res => { const rq = indexedDB.deleteDatabase(PH_DB); rq.onsuccess = rq.onerror = rq.onblocked = () => res(); });
+  phIndex([], {});
+  phRefreshViews();
+  return {ok: true};
+};
 function tlCardHTML(it) {
   const tDict = T();
   const isTour = it.type === "tour";
@@ -10374,7 +10675,7 @@ function tlCardHTML(it) {
   const title = isTour ? tourTitle(t) : tlTitleOf(it);
   const sub = isTour ? tourSub(t)
     : [[...new Set((it.modes || []).map(m => TL_MODE_ICO[m] || ""))].join(""), it.walkKm >= 1 ? tDict.tlWalk(tlKm(it.walkKm)) : "", tDict.tlFar(it.maxKm)].filter(Boolean).join(" · ");
-  const img = isTour ? (t.img || `img/${t.id}.jpg`) : (tlImage(it)?.img || USER_TOUR_IMG);
+  const img = isTour ? tourImgSrc(t) : (tlImage(it)?.img || USER_TOUR_IMG);
   const others = isTour && it.status === "pending" ? doneDates(it.id).filter(d => d !== it.d) : [];
   const notes = [
     it.pre ? tDict.tlPre : "",
@@ -10724,6 +11025,7 @@ $("#basePill")?.addEventListener("click", () => dtShowPage("fahrten", {target: "
 
 /* Called by the native Android app on the system back gesture; returns true if the app handled it. */
 window.swHandleBack = function () {
+  if (phIsOpen()) { phCloseBox(); return true; }
   if ($("#homeModal").classList.contains("show")) { closeHomeModal(); return true; }
   if ($("#appSheet")?.classList.contains("show")) { closeAppSheet(); return true; }
   const mw = $("#mapWrap");

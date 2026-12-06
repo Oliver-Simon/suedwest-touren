@@ -624,3 +624,77 @@ class TestTier4YearReview(unittest.TestCase):
             sw2, iw2 = ui.scroll_overflow_ok()
             self.assertLessEqual(sw2 - iw2, 1, "horizontal overflow with long line name / wide year gap")
             h.assert_zero_errors("T4-017")
+
+
+class TestTier4Photos(unittest.TestCase):
+    def test_t4_018_own_photos_diary_tour_map_viewer_and_removal(self) -> None:
+        """Own photos (synthetic images only): import chunk, diary row, cover, tour gallery, pins, viewer, removal."""
+        cfg, loader = _cfg_loader()
+        storage, _meta = _diary_storage(loader, with_legs=True)
+        own_id = "user-tl-2025-07-12"
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            _open_diary(h, ui, srv.base_url, storage)
+            # a visitor without photos gets no photo database at all
+            names = h.page.evaluate("async () => (await indexedDB.databases()).map(d => d.name)")
+            self.assertNotIn("sw-photos", names)
+            self.assertEqual(h.page.locator(".jr-photos, .ph-box, #phClearBtn").count(), 0)
+            res = h.page.evaluate("""async (own) => {
+                const pic = (c) => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 48;
+                  const g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 64, 48); return cv.toDataURL('image/png'); };
+                const ph = (id, t, lat, c) => ({id, tour: own, d: '2025-07-12', t, lat, lon: 8.78, w: 64, h: 48, s: pic(c), m: pic(c)});
+                return swPhotosImport({kind: 'sw-photos', v: 1, reset: true, covers: {[own]: 'p2', toString: 'p1'}, photos: [
+                  ph('p1', '10:05', 49.680, '#c00'), ph('p2', '11:40', 49.684, '#0a0'), ph('p3', '13:15', 49.688, '#00c'),
+                  {id: 'x1', tour: 'toString', d: '2025-07-12', s: pic('#000')},
+                  {id: 'x2', tour: own, d: '2025-02-30', s: pic('#000')},
+                  {id: 'x3', tour: own, d: '2025-07-12', s: 'data:text/html;base64,PGI+eDwvYj4='}]});
+            }""", own_id)
+            self.assertTrue(res["ok"], res)
+            self.assertEqual((res["stored"], res["skipped"], res["total"]), (3, 3, 3))
+            # photos survive a reload (IndexedDB) and show in the diary entry of that day, own cover instead of the stock image
+            h.page.reload(wait_until="domcontentloaded")
+            ui.wait_for_cards()
+            h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
+            entry = h.page.locator(f'.jr-entry[data-saved-id="{own_id}"]')
+            entry.first.wait_for(timeout=8000)
+            h.page.locator(f'.jr-entry[data-saved-id="{own_id}"] .jr-photos .ph-th').first.wait_for(timeout=5000)
+            self.assertEqual(entry.locator(".jr-photos .ph-th").count(), 3)
+            self.assertTrue(entry.locator(".jr-img").get_attribute("src").startswith("blob:"))
+            self.assertIn("3 eigene Fotos", h.page.locator(".jr-ph-note").inner_text())
+            # viewer: opens on the photo, arrows go on, Esc closes – the tour itself does not open
+            entry.locator(".jr-photos .ph-th").first.click()
+            view = h.page.locator(".ph-view")
+            view.wait_for(state="visible", timeout=4000)
+            self.assertIn("1/3", view.locator(".ph-cap").inner_text())
+            self.assertIn("10:05", view.locator(".ph-cap").inner_text())
+            h.page.keyboard.press("ArrowRight")
+            self.assertIn("2/3", view.locator(".ph-cap").inner_text())
+            view.locator('[data-phx="next"]').click()
+            self.assertIn("3/3", view.locator(".ph-cap").inner_text())
+            h.page.keyboard.press("Escape")
+            view.wait_for(state="hidden", timeout=3000)
+            self.assertFalse(h.page.locator("#detail .hero-img").is_visible(), "a photo tap must not open the tour")
+            # tour page: gallery with all 3, own cover without stock credit, 3 pins on the tour map
+            entry.locator(".jr-title").click()
+            h.page.locator(".ph-box .ph-th").first.wait_for(timeout=8000)
+            self.assertEqual(h.page.locator(".ph-box .ph-th").count(), 3)
+            self.assertTrue(h.page.locator(".hero-img").get_attribute("src").startswith("blob:"))
+            self.assertEqual(h.page.locator("#detail .hero .credit").count(), 0)
+            self.assertEqual(h.page.locator(".leaflet-marker-icon.ph-pin").count(), 3)
+            # a full storage is reported, nothing half-written
+            q = h.page.evaluate("""async (own) => { const orig = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); };
+                try { return await swPhotosImport({kind: 'sw-photos', photos: [{id: 'q1', tour: own, d: '2025-07-12', s: 'data:image/png;base64,iVBORw0KGgo='}]}); }
+                finally { IDBObjectStore.prototype.put = orig; } }""", own_id)
+            self.assertEqual((q["ok"], q["error"]), (False, "quota"))
+            self.assertEqual(h.page.evaluate("async () => (await swPhotosStats()).total"), 3)
+            # removal: everything gone, database deleted
+            h.page.locator("#backBtn").click()
+            h.page.locator('.bnav-btn[data-tab="tagebuch"]').click()
+            h.page.once("dialog", lambda d: d.accept())
+            h.page.locator("#phClearBtn").click()
+            h.page.wait_for_function("() => !document.querySelector('.jr-photos')", timeout=5000)
+            names = h.page.evaluate("async () => (await indexedDB.databases()).map(d => d.name)")
+            self.assertNotIn("sw-photos", names)
+            self.assertFalse(h.page.locator(f'.jr-entry[data-saved-id="{own_id}"] .jr-img').get_attribute("src").startswith("blob:"))
+            h.assert_zero_errors("T4-018")
