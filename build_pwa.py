@@ -208,6 +208,13 @@ IMG_INLINE = (560, 315, 50)     # inline WebP for the single-file standalone HTM
 ANDROID_WWW = os.path.join(HERE, "android_app", "app", "src", "main", "assets", "www")
 
 
+def _file_tag(path):
+    """Short content hash: the service worker reloads a photo only when this changes."""
+    import hashlib
+    with open(path, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()[:10]
+
+
 def _webp_bytes(src, size, quality, cache_path=None):
     """WebP for src; re-encoded only when the JPEG is newer than cache_path."""
     from PIL import Image
@@ -333,7 +340,7 @@ def main():
     sw = (
         open(os.path.join(HERE, "sw.template.js"), encoding="utf-8").read()
         .replace("__VERSION__", version)
-        .replace("__IMAGES__", json.dumps(sorted(webp_files)))
+        .replace("__IMAGES__", json.dumps({rel: _file_tag(os.path.join(HERE, rel)) for rel in sorted(webp_files)}, sort_keys=True))
     )
     open(os.path.join(HERE, "sw.js"), "w", encoding="utf-8").write(sw)
     print("index.html", os.path.getsize(index_path), "bytes,", version, len(webp_files), "webp")

@@ -2537,6 +2537,8 @@ html.dark .trip-now, :root[data-theme="dark"] .trip-now { background: #123C47; }
 .detail-sticky-bar { gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
 .detail-sticky-bar .act { flex: 1 1 0; min-height: 52px; border-radius: var(--radius-md); font-size: 15px; font-weight: 700; justify-content: center; gap: 8px; }
 .detail-sticky-bar .act:not(.primary) { background: var(--surface); border: 1.5px solid var(--accent); color: var(--accent); }
+/* with "open directly": a visible way to the app sheet (return trip, other app, switch it off) */
+.detail-sticky-bar .act.sticky-more { flex: 0 0 48px; min-width: 48px; padding: 0; font-size: 22px; letter-spacing: 1px; }
 .detail-sticky-bar #gpxBtn { flex: 0 0 auto; padding: 0 14px; font-size: 13.5px; border-color: var(--border); color: var(--text-2); }
 @media (max-width: 959px) {
   .app { position: relative; }
@@ -2847,6 +2849,20 @@ body.detail-open .map-wrap.full .step-strip { display: flex; position: absolute;
 .sc-time { margin-top: 4px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-sub { margin-top: 2px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.detail-open .map-wrap.full .elev-overlay { display: none; }
+/* Touch targets (UX review 07.12.2026): later v5.1 rules had undercut the 40 px block above.
+   Instead of making the controls bigger (layout stays as it is), an invisible area around each
+   small control grows its tap area to at least 44 × 44 px. The feasible pill uses ::after for its time. */
+@media (pointer: coarse) {
+  .act, .win-btn, .stay-btn, .ret-btn, .trip-ret-btn, .mini-btn, .home-preset-btn, .geo-item, .region-head, .app-leg, .base-btn, .seg button, .pill:not(.feasible-pill), .map-region, .sheet-route-btn, .map-focus-open, .map-focus-close, .dl-more > summary, .tl-back, .link-btn, .sc-restart, .leg-toggle button, .map-tools .icon-btn, #mapSheetExpandBtn, #mapSheetCollapseBtn, #langBtn, #themeBtn, .pill.feasible-pill { position: relative; }
+  .act::after, .win-btn::after, .stay-btn::after, .ret-btn::after, .trip-ret-btn::after, .mini-btn::after, .home-preset-btn::after, .geo-item::after, .region-head::after, .app-leg::after, .base-btn::after, .seg button::after, .pill:not(.feasible-pill)::after, .map-region::after, .sheet-route-btn::after, .map-focus-open::after, .map-focus-close::after, .dl-more > summary::after, .tl-back::after, .link-btn::after, .sc-restart::after, .leg-toggle button::after, .map-tools .icon-btn::after, #mapSheetExpandBtn::after, #mapSheetCollapseBtn::after, #langBtn::after, #themeBtn::after, .pill.feasible-pill::before {
+    content: ""; position: absolute;
+    top: min(0px, calc((100% - 44px) / 2)); bottom: min(0px, calc((100% - 44px) / 2));
+    left: min(0px, calc((100% - 44px) / 2)); right: min(0px, calc((100% - 44px) / 2));
+  }
+  #mapSheetBaseChip { padding: 6px 11px; font-size: 12px; }
+  /* the pill row scrolls sideways and would clip the tap area: make room inside it, layout unchanged */
+  .pills { padding-top: 4px; padding-bottom: 4px; margin-top: -4px; margin-bottom: -4px; }
+}
 </style>
 </head>
 <body>
@@ -3319,6 +3335,10 @@ const I18N = {
     importBadFile: "Die geteilte Datei konnte nicht gelesen werden",
     importWorking: "Tour wird angelegt …",
     importDone: n => `Eigene Tour „${n}“ angelegt`,
+    importDoneOffline: n => `Eigene Tour „${n}“ gespeichert – Haltestellen und Verbindungen folgen, sobald du online bist`,
+    gpxStartPt: "Start der GPX-Strecke",
+    gpxEndPt: "Ende der GPX-Strecke",
+    livePlanRetry: "↻ Verbindungen erneut laden",
     importSub: (a, b) => `Eigene Tour · ${a} → ${b}`,
     importMapyLink: "Mapy-Links enthalten keine Strecke – bitte in Mapy „Exportieren → GPX“ und die Datei mit Südwest-Touren teilen.",
     importUnknown: "Damit kann die App nichts anfangen – geteilt werden können Verbindungen aus dem RegioNavigator/München Navigator und GPX-Dateien",
@@ -3557,6 +3577,9 @@ const I18N = {
     sheetMapyTrack: "Track direkt übergeben – ohne Download-Ordner",
     directOpen: a => `${a} künftig direkt öffnen`,
     directOpened: a => `${a} geöffnet`,
+    appSheetMore: "Rückfahrt, andere App oder Direktöffnen ändern",
+    directOpenOn: a => `„Verbindung“ öffnet jetzt direkt ${a}. Rückfahrt oder andere App: ⋯ daneben.`,
+    directOpenOff: "„Verbindung“ zeigt wieder die App-Auswahl.",
     otherApp: "Andere App",
     departAt: hm => `Abfahrt ${hm}`,
     capStart: "Start",
@@ -3738,6 +3761,10 @@ const I18N = {
     importBadFile: "The shared file could not be read",
     importWorking: "Creating tour …",
     importDone: n => `Own tour “${n}” created`,
+    importDoneOffline: n => `Own tour “${n}” saved – stops and connections follow once you are online`,
+    gpxStartPt: "Start of the GPX track",
+    gpxEndPt: "End of the GPX track",
+    livePlanRetry: "↻ Load connections again",
     importSub: (a, b) => `Own tour · ${a} → ${b}`,
     importMapyLink: "Mapy links contain no track – please use “Export → GPX” in Mapy and share the file with Südwest-Touren.",
     importUnknown: "Nothing to import – you can share connections from RegioNavigator/München Navigator and GPX files",
@@ -3976,6 +4003,9 @@ const I18N = {
     sheetMapyTrack: "Hand over the track directly – no download folder",
     directOpen: a => `Open ${a} directly next time`,
     directOpened: a => `${a} opened`,
+    appSheetMore: "Return trip, other app or change direct opening",
+    directOpenOn: a => `“Connection” now opens ${a} directly. Return trip or other app: ⋯ next to it.`,
+    directOpenOff: "“Connection” shows the app choice again.",
     otherApp: "Other app",
     departAt: hm => `departs ${hm}`,
     capStart: "Start",
@@ -4450,16 +4480,25 @@ function _enrichInter(segs, refSegs) {
   });
 }
 
+// Memoized per plan object (plans are never changed in place; a new live plan is a new object):
+// the list, the map and the recommendations ask for the same windows several hundred times per render.
+const _winMemo = new WeakMap(), _revMemo = new WeakMap();
 function getWindows(p) {
   if (!p) return [];
+  if (_winMemo.has(p)) return _winMemo.get(p);
   const alts = Array.isArray(p.alts_fwd) && p.alts_fwd.length ? p.alts_fwd : (p.fwd ? [p.fwd] : []);
-  return alts.map(a => _enrichInter(Array.isArray(a) ? a : (a && a.segs) || [], p.fwd)).filter(s => s.length > 0);
+  const out = alts.map(a => _enrichInter(Array.isArray(a) ? a : (a && a.segs) || [], p.fwd)).filter(s => s.length > 0);
+  _winMemo.set(p, out);
+  return out;
 }
 
 function getReturns(p) {
   if (!p) return [];
+  if (_revMemo.has(p)) return _revMemo.get(p);
   const alts = Array.isArray(p.alts_rev) && p.alts_rev.length ? p.alts_rev : (p.rev ? [p.rev] : []);
-  return alts.map(a => _enrichInter(Array.isArray(a) ? a : (a && a.segs) || [], p.rev)).filter(s => s.length > 0);
+  const out = alts.map(a => _enrichInter(Array.isArray(a) ? a : (a && a.segs) || [], p.rev)).filter(s => s.length > 0);
+  _revMemo.set(p, out);
+  return out;
 }
 
 function haversineM(a, b) {
@@ -5378,7 +5417,8 @@ function toggleFav(id) {
 
 function sheetCardHTML(t) {
   const tDict = T();
-  const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
+  const sw = getSelectedWindow(t, state.base, state.day);
+  const {fwd, rev} = sw;
   const dep = fwd[0]?.dep || "08:04";
   const arr = rev[rev.length - 1]?.arr || "18:42";
   const durMin = minDiff(dep, arr) || t.durationMin || 360;
@@ -5387,7 +5427,6 @@ function sheetCardHTML(t) {
   const regLbl = tDict.reg[t.region] || t.region || "";
   const imgSrc = tourImgSrc(t, "s");
   const selCls = t.id === state.mapSelectedId ? " is-selected" : "";
-  const sw = getSelectedWindow(t, state.base, state.day);
   const rideMin = sw.fwd.length ? minDiff(sw.fwd[0].dep, sw.fwd[sw.fwd.length - 1].arr) : 0;
   const rideLine = rideMin ? tDict.rideLine(`${Math.floor(rideMin / 60)}:${String(rideMin % 60).padStart(2, "0")} h`) : (tDict.diff[t.difficulty] || "");
   const kmLine = h.distKm ? `${Number(h.distKm).toFixed(1).replace(".", ",")} km${Number(h.elevGainM) > 0 ? ` · ↗${Math.round(Number(h.elevGainM))} m` : ""}` : "";
@@ -6051,7 +6090,8 @@ function pickDiscoverTours(vis) {
   if (!vis || !vis.length) return {hero: null, more: []};
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  const isDaytime = !state.feasibleTime && nowMin >= 5 * 60 && nowMin < 18 * 60;
+  // the clock only matters when the selected day type is today (planning Saturday on a Friday afternoon must not drop tours)
+  const isDaytime = !state.feasibleTime && nowMin >= 5 * 60 && nowMin < 18 * 60 && linkDateIso(state.day) === isoDate(now);
 
   const entries = vis.map((t, idx) => {
     const win = getSelectedWindow(t, state.base, state.day);
@@ -8424,7 +8464,7 @@ function renderDetailInner(t) {
       <section class="dt-page" id="dtPage-tag" data-page="tag" role="tabpanel">
         ${phBoxHTML(t)}
         ${rcBoxHTML(t)}
-        ${fallback ? `<div class="box"><span class="chip warn">${esc(effDay !== state.day ? tDict.unroutableDayNotice(tDict.dayLong[state.day], tDict.dayLong[effDay], dayDateLbl, reason) : tDict.unroutableNotice(reason))}</span></div>` : ""}
+        ${fallback ? `<div class="box"><span class="chip warn">${esc(effDay !== state.day ? tDict.unroutableDayNotice(tDict.dayLong[state.day], tDict.dayLong[effDay], dayDateLbl, reason) : tDict.unroutableNotice(reason))}</span>${t.source === "user" && t.plans?.[state.base]?.[state.day]?.failed ? `<button type="button" class="act" id="livePlanRetryBtn">${esc(tDict.livePlanRetry)}</button>` : ""}</div>` : ""}
         ${kpiHtml}
         <div class="box day-flow-box">
           <div class="box-head"><h4>${esc(tDict.yourDay(dayDateLbl))}</h4><a class="box-link" href="#detailTimes" data-a="times">${esc(tDict.changeTimes)}</a></div>
@@ -8514,6 +8554,7 @@ function renderDetailInner(t) {
         <span>${esc(tDict.connectBtn)}</span>
         <span class="sticky-app-pill">${esc(prefMeta.short)}</span>
       </button>
+      ${state.directOpen ? `<button type="button" class="act sticky-more" id="appSheetMoreBtn" aria-label="${esc(tDict.appSheetMore)}" title="${esc(tDict.appSheetMore)}">⋯</button>` : ""}
       <a class="act primary" href="${esc(mapyUrl)}" target="_blank" rel="noopener" data-app="mapy">${esc(mapyLabel)}</a>
       <button type="button" class="act" id="gpxBtn" data-a="gpx">${esc(gpxLabel)}</button>
     </div>
@@ -8559,10 +8600,18 @@ $("#detail").addEventListener("click", e => {
     openAppSheet();
     return;
   }
+  if (e.target.closest("#appSheetMoreBtn")) {
+    openAppSheet();
+    return;
+  }
   const timesLink = e.target.closest("[data-a='times']");
   if (timesLink) {
     e.preventDefault();
     dtShowPage("fahrten", {target: "#detailTimes"});
+    return;
+  }
+  if (e.target.closest("#livePlanRetryBtn")) {
+    retryLivePlan(BY_ID[state.sel]);
     return;
   }
   if (e.target.closest("#dtPinBtn")) {
@@ -8651,6 +8700,12 @@ $("#appSheet")?.addEventListener("click", e => {
   if (chk) {
     state.directOpen = chk.checked;
     store.set("directOpen", state.directOpen);
+    // the ⋯ next to "Connection" is the way back to this sheet: show/hide it at once, and say so
+    const tDict = T();
+    const more = $("#appSheetMoreBtn"), conn = $("#openAppSheetBtn");
+    if (state.directOpen && !more && conn) conn.insertAdjacentHTML("afterend", `<button type="button" class="act sticky-more" id="appSheetMoreBtn" aria-label="${esc(tDict.appSheetMore)}" title="${esc(tDict.appSheetMore)}">⋯</button>`);
+    if (!state.directOpen && more) more.remove();
+    toast(state.directOpen ? tDict.directOpenOn(tDict.appName[state.prefApp] || state.prefApp) : tDict.directOpenOff, {ms: 4500});
     return;
   }
   const trackLink = e.target.closest("[data-sheet-track]");
@@ -8927,8 +8982,15 @@ function regionOfCoord(lat, lon) {   // scripts/build_catalog.region_from_coord
 /* --- Transitous (live, CORS open): nearest stop and connections --- */
 const TRANSITOUS = "https://api.transitous.org/api/v1";
 const TRANSIT_MODES = "REGIONAL_RAIL,REGIONAL_FAST_RAIL,SUBURBAN,METRO,TRAM,BUS,FERRY,ODM";
+// fetch with a time limit: in a dead spot a request must not stay "loading" forever
+async function fetchT(url, ms = 12000) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+  try { return await fetch(url, ctl ? {signal: ctl.signal} : undefined); }
+  finally { if (timer) clearTimeout(timer); }
+}
 async function nearestStop(lat, lon) {
-  const r = await fetch(`${TRANSITOUS}/reverse-geocode?place=${lat},${lon}&type=STOP`);
+  const r = await fetchT(`${TRANSITOUS}/reverse-geocode?place=${lat},${lon}&type=STOP`);
   const arr = r.ok ? await r.json() : [];
   const best = (arr || []).map(s => ({s, d: haversineM([lat, lon], [s.lat, s.lon])})).sort((a, b) => a.d - b.d)[0];
   return best ? {stop: {name: best.s.name, lat: best.s.lat, lon: best.s.lon, transitousId: best.s.id}, distM: Math.round(best.d)} : null;
@@ -8973,7 +9035,7 @@ async function motisPlan(from, to, dateIso, startLocalHour, windowSec) {
   const startUtcHour = startLocalHour - berlinOffsetH(dateIso);
   const time = `${dateIso}T${String(startUtcHour).padStart(2, "0")}:00:00Z`;
   const url = `${TRANSITOUS}/plan?fromPlace=${from.lat},${from.lon}&toPlace=${to.lat},${to.lon}&time=${time}&transitModes=${TRANSIT_MODES}&minTransferTime=4&searchWindow=${windowSec}&numItineraries=10&maxPreTransitTime=1500&maxPostTransitTime=1500`;
-  const r = await fetch(url);
+  const r = await fetchT(url, 15000);
   if (!r.ok) throw new Error(`Transitous ${r.status}`);
   const d = await r.json();
   const seen = new Set();
@@ -9020,13 +9082,35 @@ async function ensureLivePlan(t) {
   if (cur && (cur.fwd?.length || cur.tried || cur.loading)) return;   // one live request per base/day
   t.plans[base][day] = {fallback: true, loading: true, reason: T().importLoading, fwd: [], rev: [], alts_fwd: [], alts_rev: []};
   try {
+    if (t.transit && t.transit.stopsPending) await resolvePendingStops(t);
     const p = await buildLivePlan(t, base, day);
     p.tried = true;
     t.plans[base][day] = p;
   } catch (e) {
-    t.plans[base][day] = {fallback: true, tried: true, reason: T().importOffline, fwd: [], rev: [], alts_fwd: [], alts_rev: []};
+    // failed: may be loaded again (button on the tour page, or automatically when the device is back online)
+    t.plans[base][day] = {fallback: true, tried: true, failed: true, reason: T().importOffline, fwd: [], rev: [], alts_fwd: [], alts_rev: []};
   }
   if (state.sel === t.id) { renderDetail(t); drawSingle(t); } else renderList();
+}
+function retryLivePlan(t) {
+  const p = t && t.plans && t.plans[state.base] && t.plans[state.base][state.day];
+  if (!p || !p.failed) return;
+  delete t.plans[state.base][state.day];
+  ensureLivePlan(t);
+  if (state.sel === t.id) renderDetail(t);
+}
+window.addEventListener("online", () => { const t = state.sel && BY_ID[state.sel]; if (t && t.source === "user") retryLivePlan(t); });
+// a GPX imported offline starts at the track ends; the stops are looked up on the first online opening
+async function resolvePendingStops(t) {
+  const h = t.hike || {};
+  const [s0, s1] = await Promise.all([nearestStop(h.startCoord[0], h.startCoord[1]), nearestStop(h.endCoord[0], h.endCoord[1])]);
+  if (!s0 || !s1) throw new Error("no stops");
+  const tDict = T();
+  Object.assign(t.transit, {startStop: s0.stop, endStop: s1.stop, walkToStartM: s0.distM, walkFromEndM: s1.distM});
+  delete t.transit.stopsPending;
+  t.subtitle = {de: tDict.importSub(s0.stop.name, s1.stop.name), en: tDict.importSub(s0.stop.name, s1.stop.name)};
+  t.places = [s0.stop.name, s1.stop.name];
+  saveUserTours();
 }
 
 /* own tours persist in localStorage (without plans – those are fetched live) */
@@ -9042,7 +9126,12 @@ async function importGpxTour(xml, fileName) {
   try {
     [s0, s1] = await Promise.all([nearestStop(g.start[0], g.start[1]), nearestStop(g.end[0], g.end[1])]);
   } catch (e) {}
-  if (!s0 || !s1) { toast(tDict.importOffline); return; }
+  // offline: keep the track anyway, with its ends as provisional start/end (stops follow when online)
+  const pending = !s0 || !s1;
+  if (pending) {
+    s0 = {stop: {name: tDict.gpxStartPt, lat: g.start[0], lon: g.start[1]}, distM: 0};
+    s1 = {stop: {name: tDict.gpxEndPt, lat: g.end[0], lon: g.end[1]}, distM: 0};
+  }
   const id = `user-${Date.now().toString(36)}`;
   const ring = haversineM(g.start, g.end) < 300;
   const t = {
@@ -9051,7 +9140,7 @@ async function importGpxTour(xml, fileName) {
     title: {de: g.name, en: g.name},
     subtitle: {de: tDict.importSub(s0.stop.name, s1.stop.name), en: tDict.importSub(s0.stop.name, s1.stop.name)},
     places: [s0.stop.name, s1.stop.name],
-    transit: {kind: "gpx_linked", startStop: s0.stop, endStop: s1.stop, vias: [], walkToStartM: s0.distM, walkFromEndM: s1.distM},
+    transit: Object.assign({kind: "gpx_linked", startStop: s0.stop, endStop: s1.stop, vias: [], walkToStartM: s0.distM, walkFromEndM: s1.distM}, pending ? {stopsPending: true} : {}),
     hike: {hasGpx: true, distKm: g.distKm, elevGainM: g.up, elevLossM: g.down, walkMin: g.walkMin, poly5: g.poly5, elevProfile: g.prof,
       startCoord: [g.start[0], g.start[1]], endCoord: [g.end[0], g.end[1]]},
     durationMin: g.walkMin + 240, plans: {}, importedAt: new Date().toISOString()
@@ -9060,7 +9149,7 @@ async function importGpxTour(xml, fileName) {
   TOURS.push(t);
   BY_ID[id] = t;
   saveUserTours();
-  toast(tDict.importDone(g.name));
+  toast(pending ? tDict.importDoneOffline(g.name) : tDict.importDone(g.name));
   openTour(id);
   ensureLivePlan(t);
 }
@@ -10741,13 +10830,25 @@ $("#mapRegions")?.addEventListener("click", e => {
   renderMapRegions();
 });
 
-$("#q").addEventListener("input", e => {
-  state.q = (e.target.value || "").trim();
+// search: re-render after a short typing pause, not on every letter (list + map are rebuilt completely)
+let qTimer = null;
+function applySearch() {
+  clearTimeout(qTimer); qTimer = null;
+  const q = ($("#q").value || "").trim();
+  if (q === state.q) return;
+  state.q = q;
   renderList();
   drawOverview();
   if (state.tab === "karte" && !state.sel) renderMapSheet();
+}
+$("#q").addEventListener("input", e => {
+  clearTimeout(qTimer);
+  // emptying the field applies at once
+  if (!(e.target.value || "").trim()) applySearch(); else qTimer = setTimeout(applySearch, 160);
 });
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter") applySearch(); });
 $("#qClear").addEventListener("click", () => {
+  clearTimeout(qTimer); qTimer = null;
   $("#q").value = "";
   state.q = "";
   renderList();

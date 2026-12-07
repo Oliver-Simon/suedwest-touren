@@ -1,12 +1,15 @@
 // Südwest-Touren service worker
-// - App shell + all tour photos precached once per version (cache-first, instant offline start)
+// - App shell precached once per version; tour photos in their own stable cache "suedwest-img-v1":
+//   an update loads only new or changed photos (content hash from the build), not all ~180 again
 // - index.html served cache-first and revalidated in the background (stale-while-revalidate)
 // - Map tiles: CORS requests only (no opaque responses → no quota padding), up to 3000 tiles
 // - Only caches with the "suedwest-" prefix are ever deleted (the origin is shared with other PWAs)
 const VERSION = "__VERSION__";
 const PREFIX = "suedwest-";
 const SHELL = ["./", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png"];
-const IMAGES = __IMAGES__;
+const IMAGES = __IMAGES__;  // {"img/w/<id>.webp": "<content hash>"}
+const IMG_CACHE = "suedwest-img-v1";
+const IMG_TAGS_KEY = new URL("./__img_tags__", self.location).href;
 const TILE_CACHE = "suedwest-tiles-v2";
 const TILE_HOSTS = [
   "tile.openstreetmap.org",
@@ -28,15 +31,39 @@ const SHELL_KEY = new URL("./", self.location).href;
 
 // the app itself all-or-nothing; the photos one by one – a single photo missing (dead spot, 404) must not
 // stop the update (it is fetched again when shown)
-async function cacheImages(c) {
-  for (let i = 0; i < IMAGES.length; i += 12) {
-    await Promise.allSettled(IMAGES.slice(i, i + 12).map(u => c.add(new Request(u, {cache: "reload"}))));
+async function readImgTags(c) {
+  try { const r = await c.match(IMG_TAGS_KEY); return r ? await r.json() : {}; } catch (err) { return {}; }
+}
+async function cacheImages() {
+  const c = await caches.open(IMG_CACHE);
+  const tags = await readImgTags(c);
+  const have = new Set((await c.keys()).map(r => r.url));
+  const todo = Object.keys(IMAGES).filter(u => {
+    const abs = new URL(u, self.location).href;
+    return !have.has(abs) || tags[u] !== IMAGES[u];
+  });
+  for (let i = 0; i < todo.length; i += 12) {
+    await Promise.allSettled(todo.slice(i, i + 12).map(async u => {
+      const res = await fetch(new Request(u, {cache: "reload"}));
+      if (!res.ok) throw new Error(String(res.status));
+      await c.put(new URL(u, self.location).href, res);
+      tags[u] = IMAGES[u];
+    }));
   }
+  await c.put(IMG_TAGS_KEY, new Response(JSON.stringify(tags), {headers: {"Content-Type": "application/json"}}));
+}
+// photos no longer in the catalogue leave the photo cache (only our own cache is touched)
+async function pruneImages() {
+  const c = await caches.open(IMG_CACHE);
+  const keep = new Set(Object.keys(IMAGES).map(u => new URL(u, self.location).href).concat(IMG_TAGS_KEY));
+  const keys = await c.keys();
+  await Promise.all(keys.filter(r => !keep.has(r.url)).map(r => c.delete(r)));
 }
 self.addEventListener("install", e => {
   e.waitUntil(
     caches.open(VERSION)
-      .then(c => c.addAll(SHELL.map(u => new Request(u, {cache: "reload"}))).then(() => cacheImages(c)))
+      .then(c => c.addAll(SHELL.map(u => new Request(u, {cache: "reload"}))))
+      .then(() => cacheImages().catch(() => {}))
       .then(() => self.skipWaiting())
   );
 });
@@ -44,8 +71,9 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys()
     .then(keys => Promise.all(keys
-      .filter(k => k.startsWith(PREFIX) && k !== VERSION && k !== TILE_CACHE && k !== SHARE_CACHE)
+      .filter(k => k.startsWith(PREFIX) && k !== VERSION && k !== TILE_CACHE && k !== SHARE_CACHE && k !== IMG_CACHE)
       .map(k => caches.delete(k))))
+    .then(() => pruneImages().catch(() => {}))
     .then(() => self.clients.claim()));
 });
 
@@ -89,8 +117,9 @@ async function shellResponse(e) {
   return (await refresh) || new Response("Offline", {status: 503, headers: {"Content-Type": "text/plain; charset=utf-8"}});
 }
 
-async function assetResponse(req) {
-  const cache = await caches.open(VERSION);
+async function assetResponse(req, rel) {
+  const isImg = Object.prototype.hasOwnProperty.call(IMAGES, rel);
+  const cache = await caches.open(isImg ? IMG_CACHE : VERSION);
   const hit = await cache.match(req, {ignoreSearch: true});
   if (hit) return hit;
   try {
@@ -142,7 +171,7 @@ self.addEventListener("fetch", e => {
     return;
   }
   if (rel === "sw.js") return;
-  e.respondWith(assetResponse(req));
+  e.respondWith(assetResponse(req, rel));
 });
 
 // Reminder notifications (shown via registration.showNotification): tap brings the app to the front.
