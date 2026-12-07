@@ -2711,6 +2711,8 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .saved-card[data-region="pfaelzerwald"] { border-left: 3px solid var(--reg-pfalz); }
 /* Tagebuch (journal) */
 .jr-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+/* very narrow phones (≤ 380 px): 2 × 2 instead of 4 cramped tiles; Oliver's 412-px phone keeps 4 columns */
+@media (max-width: 380px) { .jr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .jr-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 8px; text-align: center; min-width: 0; }
 .jr-stat b { display: block; font-family: var(--font-display); font-size: 21px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--text); }
 .jr-stat span { display: block; font-size: 11.5px; line-height: 1.25; color: var(--text-2); margin-top: 2px; hyphens: manual; overflow-wrap: anywhere; }
@@ -2772,7 +2774,7 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .tlr-date { border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: var(--radius-pill); padding: 5px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .tlr-date { cursor: default; font-weight: 700; }
 .tlr-mapbox { margin-top: 8px; }
-.tlr-map { height: 230px; border-radius: var(--radius-sm); overflow: hidden; background: #e3ebf2; }
+.tlr-map { height: 230px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-3); }
 .tlr-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2); margin-top: 6px; }
 .tlr-legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 .tlr-legend i.dash { background: repeating-linear-gradient(90deg, #D6336C 0 6px, transparent 6px 10px); }
@@ -2863,6 +2865,9 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .ph-nav[hidden] { display: none; }
 .ph-x:focus-visible, .ph-nav:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .ph-cap { position: absolute; left: 12px; right: 12px; bottom: max(14px, env(safe-area-inset-bottom)); color: #fff; font-size: 13.5px; text-align: center; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.data-stand { margin: -4px 0 8px; font-size: 12px; color: var(--muted); }
+.data-stand.old { color: var(--warn, #b45309); font-weight: 600; }
+.ph-tour { display: block; margin: 8px auto 0; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255,255,255,.92); color: #0F2A24; font: inherit; font-weight: 700; text-shadow: none; cursor: pointer; }
 body.ph-open { overflow: hidden; }
 .jr-lines .rc-chip { font-size: 10.5px; padding: 3px 5px; }
 .tlr-acts .act { padding: 8px 12px; font-size: 13px; }
@@ -3113,6 +3118,9 @@ body[data-tab="entdecken"]:not(.detail-open) .map-wrap.full { margin: 0; border-
 .rec-hero-img { width: 100%; height: 100%; border-radius: 0; }
 .rh-badge { position: absolute; top: 12px; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 700; }
 .rh-reg { left: 12px; background: rgba(255,255,255,.94); color: var(--primary); }
+:root[data-theme="dark"] .rh-reg { background: rgba(13,21,19,.86); }
+/* dark mode: dim the base map a little (the class was set, but had no rule); satellite stays as it is */
+.dark-tiles:not(.sat-layer) .leaflet-tile-pane { filter: brightness(.8) contrast(1.06); }
 .rh-dt { right: 12px; background: var(--amber); color: var(--amber-ink); }
 .rec-hero-media .fav-btn.fav-overlay { top: auto; bottom: 10px; right: 10px; width: 40px; height: 40px; }
 .rec-hero-body { padding: 14px 16px 16px; gap: 12px; }
@@ -3195,6 +3203,8 @@ html.dark .trip-now, :root[data-theme="dark"] .trip-now { background: #123C47; }
 .detail-sticky-bar { gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
 .detail-sticky-bar .act { flex: 1 1 0; min-height: 52px; border-radius: var(--radius-md); font-size: 15px; font-weight: 700; justify-content: center; gap: 8px; }
 .detail-sticky-bar .act:not(.primary) { background: var(--surface); border: 1.5px solid var(--accent); color: var(--accent); }
+/* with "open directly": a visible way to the app sheet (return trip, other app, switch it off) */
+.detail-sticky-bar .act.sticky-more { flex: 0 0 48px; min-width: 48px; padding: 0; font-size: 22px; letter-spacing: 1px; }
 .detail-sticky-bar #gpxBtn { flex: 0 0 auto; padding: 0 14px; font-size: 13.5px; border-color: var(--border); color: var(--text-2); }
 @media (max-width: 959px) {
   .app { position: relative; }
@@ -3333,9 +3343,9 @@ body[data-tab="karte"]:not(.detail-open) #gpsBtn { width: 48px; height: 48px; bo
 
 /* "Gemacht" */
 .hero-fab.hero-fab-done { right: 66px; }
-#detailDoneBtn[aria-pressed="true"] { background: var(--ok); color: #fff; }
+#detailDoneBtn[aria-pressed="true"] { background: var(--ok); color: var(--ok-ink); }
 #detailDoneBtn .ico { stroke-width: 2.6; }
-.chip.done-chip { background: var(--ok); color: #fff; font-weight: 700; border-color: transparent; }
+.chip.done-chip { background: var(--ok); color: var(--ok-ink); font-weight: 700; border-color: transparent; }
 .saved-sub { font-family: var(--font-display); font-size: 18px; margin: 22px 0 10px; display: flex; align-items: center; gap: 8px; }
 .fp-check { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; min-height: 40px; }
 .fp-check input { width: 20px; height: 20px; accent-color: var(--accent); }
@@ -3505,6 +3515,20 @@ body.detail-open .map-wrap.full .step-strip { display: flex; position: absolute;
 .sc-time { margin-top: 4px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-sub { margin-top: 2px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.detail-open .map-wrap.full .elev-overlay { display: none; }
+/* Touch targets (UX review 07.12.2026): later v5.1 rules had undercut the 40 px block above.
+   Instead of making the controls bigger (layout stays as it is), an invisible area around each
+   small control grows its tap area to at least 44 × 44 px. The feasible pill uses ::after for its time. */
+@media (pointer: coarse) {
+  .act, .win-btn, .stay-btn, .ret-btn, .trip-ret-btn, .mini-btn, .home-preset-btn, .geo-item, .region-head, .app-leg, .base-btn, .seg button, .pill:not(.feasible-pill), .map-region, .sheet-route-btn, .map-focus-open, .map-focus-close, .dl-more > summary, .tl-back, .link-btn, .sc-restart, .leg-toggle button, .map-tools .icon-btn, #mapSheetExpandBtn, #mapSheetCollapseBtn, #langBtn, #themeBtn, .pill.feasible-pill { position: relative; }
+  .act::after, .win-btn::after, .stay-btn::after, .ret-btn::after, .trip-ret-btn::after, .mini-btn::after, .home-preset-btn::after, .geo-item::after, .region-head::after, .app-leg::after, .base-btn::after, .seg button::after, .pill:not(.feasible-pill)::after, .map-region::after, .sheet-route-btn::after, .map-focus-open::after, .map-focus-close::after, .dl-more > summary::after, .tl-back::after, .link-btn::after, .sc-restart::after, .leg-toggle button::after, .map-tools .icon-btn::after, #mapSheetExpandBtn::after, #mapSheetCollapseBtn::after, #langBtn::after, #themeBtn::after, .pill.feasible-pill::before {
+    content: ""; position: absolute;
+    top: min(0px, calc((100% - 44px) / 2)); bottom: min(0px, calc((100% - 44px) / 2));
+    left: min(0px, calc((100% - 44px) / 2)); right: min(0px, calc((100% - 44px) / 2));
+  }
+  #mapSheetBaseChip { padding: 6px 11px; font-size: 12px; }
+  /* the pill row scrolls sideways and would clip the tap area: make room inside it, layout unchanged */
+  .pills { padding-top: 4px; padding-bottom: 4px; margin-top: -4px; margin-bottom: -4px; }
+}
 </style>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -3729,9 +3753,20 @@ const store = {
   set(k, v) {
     try {
       localStorage.setItem("sw:" + k, JSON.stringify(v));
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      // storage full: the change is lost after a restart, so say so instead of failing silently
+      if (e && (e.name === "QuotaExceededError" || e.name === "NS_ERROR_DOM_QUOTA_REACHED" || e.code === 22 || e.code === 1014)) storeFullWarn();
+      return false;
+    }
   }
 };
+function storeFullWarn() {
+  const now = Date.now();
+  if (storeFullWarn.last && now - storeFullWarn.last < 20000) return;
+  storeFullWarn.last = now;
+  setTimeout(() => { try { toast(T().storeFull, {ms: 9000}); } catch (e) {} }, 0);
+}
 
 const BASE_DEFAULTS = {
   jugenheim: {
@@ -3880,6 +3915,7 @@ const I18N = {
     shortStayWarn: m => `⚠️ Gewählter Aufenthalt ist kürzer als die geschätzte Wanderzeit (${m}).`,
     retTooShort: m => `Zu knapp: kürzer als die geschätzte Wanderzeit (${m})`,
     unroutableNotice: r => `Hinweis: An diesem Wochentag eingeschränkt (${r || "Saison-/Taktlücke"}).`,
+    unroutableDayNotice: (day, eff, date, r) => `${day}: keine passende Verbindung. ${String(r || "Saison-/Taktlücke").replace(/\.?$/, ".")} Zeiten und Fahrplan-Links unten gelten für ${eff}, ${date}.`,
     homeModalTitle: "🏠 Heimatort & Startpunkt",
     homePresetLabel: "Schnellauswahl (Presets):",
     homeSearchLabel: "Adresse oder Bahnhof suchen:",
@@ -3923,6 +3959,7 @@ const I18N = {
     phOpenLbl: (d, t) => `Foto vom ${d}${t ? `, ${t} Uhr` : ""} öffnen`,
     phDialog: "Dein Foto",
     phCloseLbl: "Foto schließen",
+    phToTour: "Zur Tour ›",
     phPrev: "Vorheriges Foto",
     phNext: "Nächstes Foto",
     phStored: n => `${n} ${n === 1 ? "eigenes Foto" : "eigene Fotos"} auf diesem Gerät`,
@@ -3972,6 +4009,10 @@ const I18N = {
     importBadFile: "Die geteilte Datei konnte nicht gelesen werden",
     importWorking: "Tour wird angelegt …",
     importDone: n => `Eigene Tour „${n}“ angelegt`,
+    importDoneOffline: n => `Eigene Tour „${n}“ gespeichert – Haltestellen und Verbindungen folgen, sobald du online bist`,
+    gpxStartPt: "Start der GPX-Strecke",
+    gpxEndPt: "Ende der GPX-Strecke",
+    livePlanRetry: "↻ Verbindungen erneut laden",
     importSub: (a, b) => `Eigene Tour · ${a} → ${b}`,
     importMapyLink: "Mapy-Links enthalten keine Strecke – bitte in Mapy „Exportieren → GPX“ und die Datei mit Südwest-Touren teilen.",
     importUnknown: "Damit kann die App nichts anfangen – geteilt werden können Verbindungen aus dem RegioNavigator/München Navigator und GPX-Dateien",
@@ -4018,6 +4059,13 @@ const I18N = {
     doneRemove: "Markierung „gemacht“ entfernen",
     doneAdded: "Als gemacht markiert ✓",
     doneRemoved: "Markierung entfernt",
+    doneRestored: "Markierung und Besuchsdaten wiederhergestellt",
+    filterReset: "Alle Filter zurücksetzen",
+    dataStand: (d, old) => `Fahrplanstand ${d}${old ? " – älter als 60 Tage, Zeiten vor der Fahrt prüfen" : ""}`,
+    gpsUnavailable: "Standort nicht verfügbar (GPS aus, keine Berechtigung oder kein Empfang)",
+    geoSearchFailed: "Suche nicht möglich – sie braucht Internet",
+    copyFailed: "Kopieren nicht möglich – bitte den Text oben markieren und kopieren",
+    storeFull: "⚠️ App-Speicher voll – die letzte Änderung wurde NICHT gespeichert. In der Zeitachsen-Prüfung (Gemerkt) „Zeitachsen-Daten vom Gerät löschen“ – deine Entscheidungen bleiben – und erneut versuchen.",
     doneChip: "Gemacht",
     doneOn: d => `Gemacht am ${d}`,
     doneTitle: "Gemacht",
@@ -4208,6 +4256,9 @@ const I18N = {
     sheetMapyTrack: "Track direkt übergeben – ohne Download-Ordner",
     directOpen: a => `${a} künftig direkt öffnen`,
     directOpened: a => `${a} geöffnet`,
+    appSheetMore: "Rückfahrt, andere App oder Direktöffnen ändern",
+    directOpenOn: a => `„Verbindung“ öffnet jetzt direkt ${a}. Rückfahrt oder andere App: ⋯ daneben.`,
+    directOpenOff: "„Verbindung“ zeigt wieder die App-Auswahl.",
     otherApp: "Andere App",
     departAt: hm => `Abfahrt ${hm}`,
     capStart: "Start",
@@ -4296,6 +4347,7 @@ const I18N = {
     shortStayWarn: m => `⚠️ Selected stay is shorter than the estimated hike time (${m}).`,
     retTooShort: m => `Too tight: shorter than the estimated hike time (${m})`,
     unroutableNotice: r => `Note: Limited service on this day (${r || "seasonal/schedule gap"}).`,
+    unroutableDayNotice: (day, eff, date, r) => `${day}: no suitable connection. ${String(r || "Seasonal/schedule gap").replace(/\.?$/, ".")} Times and timetable links below are for ${eff}, ${date}.`,
     homeModalTitle: "🏠 Home Location & Starting Point",
     homePresetLabel: "Quick Presets:",
     homeSearchLabel: "Search Address or Station:",
@@ -4339,6 +4391,7 @@ const I18N = {
     phOpenLbl: (d, t) => `Open photo from ${d}${t ? `, ${t}` : ""}`,
     phDialog: "Your photo",
     phCloseLbl: "Close photo",
+    phToTour: "Open tour ›",
     phPrev: "Previous photo",
     phNext: "Next photo",
     phStored: n => `${n} of your ${n === 1 ? "photo" : "photos"} on this device`,
@@ -4388,6 +4441,10 @@ const I18N = {
     importBadFile: "The shared file could not be read",
     importWorking: "Creating tour …",
     importDone: n => `Own tour “${n}” created`,
+    importDoneOffline: n => `Own tour “${n}” saved – stops and connections follow once you are online`,
+    gpxStartPt: "Start of the GPX track",
+    gpxEndPt: "End of the GPX track",
+    livePlanRetry: "↻ Load connections again",
     importSub: (a, b) => `Own tour · ${a} → ${b}`,
     importMapyLink: "Mapy links contain no track – please use “Export → GPX” in Mapy and share the file with Südwest-Touren.",
     importUnknown: "Nothing to import – you can share connections from RegioNavigator/München Navigator and GPX files",
@@ -4434,6 +4491,13 @@ const I18N = {
     doneRemove: "Remove “done” mark",
     doneAdded: "Marked as done ✓",
     doneRemoved: "Mark removed",
+    doneRestored: "Mark and visit dates restored",
+    filterReset: "Reset all filters",
+    dataStand: (d, old) => `Timetable as of ${d}${old ? " – older than 60 days, check times before you go" : ""}`,
+    gpsUnavailable: "Location not available (GPS off, no permission or no signal)",
+    geoSearchFailed: "Search not possible – it needs internet",
+    copyFailed: "Copying not possible – please select and copy the text above",
+    storeFull: "⚠️ App storage full – the last change was NOT saved. In the Timeline review (Saved) use “Delete Timeline data from this device” – your decisions stay – and try again.",
     doneChip: "Done",
     doneOn: d => `Done on ${d}`,
     doneTitle: "Done",
@@ -4624,6 +4688,9 @@ const I18N = {
     sheetMapyTrack: "Hand over the track directly – no download folder",
     directOpen: a => `Open ${a} directly next time`,
     directOpened: a => `${a} opened`,
+    appSheetMore: "Return trip, other app or change direct opening",
+    directOpenOn: a => `“Connection” now opens ${a} directly. Return trip or other app: ⋯ next to it.`,
+    directOpenOff: "“Connection” shows the app choice again.",
     otherApp: "Other app",
     departAt: hm => `departs ${hm}`,
     capStart: "Start",
@@ -5074,15 +5141,16 @@ function isPlanRoutable(p) {
 
 function getEffectivePlan(t, baseKey, dayKey) {
   const p = getPlan(t, baseKey, dayKey);
-  if (isPlanRoutable(p)) return {plan: p, fallback: false, reason: ""};
+  if (isPlanRoutable(p)) return {plan: p, fallback: false, reason: "", effDay: dayKey};
   for (const fbDay of ["wd", "sa", "so"]) {
     const fp = getPlan(t, baseKey, fbDay);
     if (isPlanRoutable(fp)) {
       const unr = (t.unroutable && t.unroutable[baseKey] && t.unroutable[baseKey][dayKey]) || (p && p.reason) || "";
-      return {plan: fp, fallback: true, reason: unr};
+      // effDay: the day whose timetable is shown instead (times, headings and deep-link dates must use it)
+      return {plan: fp, fallback: true, reason: unr, effDay: fbDay};
     }
   }
-  return {plan: p, fallback: true, reason: (p && p.reason) || ""};
+  return {plan: p, fallback: true, reason: (p && p.reason) || "", effDay: dayKey};
 }
 
 function _enrichInter(segs, refSegs) {
@@ -5097,16 +5165,25 @@ function _enrichInter(segs, refSegs) {
   });
 }
 
+// Memoized per plan object (plans are never changed in place; a new live plan is a new object):
+// the list, the map and the recommendations ask for the same windows several hundred times per render.
+const _winMemo = new WeakMap(), _revMemo = new WeakMap();
 function getWindows(p) {
   if (!p) return [];
+  if (_winMemo.has(p)) return _winMemo.get(p);
   const alts = Array.isArray(p.alts_fwd) && p.alts_fwd.length ? p.alts_fwd : (p.fwd ? [p.fwd] : []);
-  return alts.map(a => _enrichInter(Array.isArray(a) ? a : (a && a.segs) || [], p.fwd)).filter(s => s.length > 0);
+  const out = alts.map(a => _enrichInter(Array.isArray(a) ? a : (a && a.segs) || [], p.fwd)).filter(s => s.length > 0);
+  _winMemo.set(p, out);
+  return out;
 }
 
 function getReturns(p) {
   if (!p) return [];
+  if (_revMemo.has(p)) return _revMemo.get(p);
   const alts = Array.isArray(p.alts_rev) && p.alts_rev.length ? p.alts_rev : (p.rev ? [p.rev] : []);
-  return alts.map(a => _enrichInter(Array.isArray(a) ? a : (a && a.segs) || [], p.rev)).filter(s => s.length > 0);
+  const out = alts.map(a => _enrichInter(Array.isArray(a) ? a : (a && a.segs) || [], p.rev)).filter(s => s.length > 0);
+  _revMemo.set(p, out);
+  return out;
 }
 
 function haversineM(a, b) {
@@ -5172,10 +5249,10 @@ function getSelectedWindow(t, baseKey, dayKey, opts) {
   const winOverride = opts && opts.winIdx !== undefined ? opts.winIdx : state.winIdx;
   const revOverride = opts && opts.revIdx !== undefined ? opts.revIdx : state.revIdx;
   const stayOverride = opts && opts.stayTargetMin !== undefined ? opts.stayTargetMin : state.stayTargetMin;
-  const {plan, fallback, reason} = getEffectivePlan(t, baseKey, dayKey);
+  const {plan, fallback, reason, effDay} = getEffectivePlan(t, baseKey, dayKey);
   const wins = getWindows(plan);
   const revs = getReturns(plan);
-  if (!wins.length) return {fwd: [], rev: [], wins: [], validRevs: [], revIdx: 0, lsr: null, fallback, reason, winIdx: 0, recIdx: 0, lsrIdx: -1};
+  if (!wins.length) return {fwd: [], rev: [], wins: [], validRevs: [], revIdx: 0, lsr: null, fallback, reason, effDay, winIdx: 0, recIdx: 0, lsrIdx: -1};
   let recIdx = plan.recFwdIdx;
   if (recIdx == null) {
     recIdx = Math.max(0, wins.findIndex(w => sameItin(w, plan.fwd)));
@@ -5233,7 +5310,7 @@ function getSelectedWindow(t, baseKey, dayKey, opts) {
   chosenIdx = Math.max(0, chosenIdx);
   // round trips with a timetabled middle stage: the automatic choice must leave time for it
   if (t.mid && (revOverride === null || revOverride === undefined) && pool.length) {
-    const ms = getMiddle(t, baseKey, dayKey, fwd, []);
+    const ms = getMiddle(t, baseKey, effDay, fwd, []);
     if (ms && ms.segs && ms.segs.length && ms.earliestArr != null) {
       const minDep = ms.earliestArr + MID_MIN_TRANSFER;
       if ((depMinutes(pool[chosenIdx]) ?? 0) < minDep) {
@@ -5248,7 +5325,7 @@ function getSelectedWindow(t, baseKey, dayKey, opts) {
     arr: revs[revs.length - 1][revs[revs.length - 1].length - 1]?.arr || "21:15",
     segs: revs[revs.length - 1]
   } : null);
-  return {fwd, rev, wins, validRevs: pool, revIdx: chosenIdx, lsr, fallback, reason, winIdx: idx, recIdx, lsrIdx};
+  return {fwd, rev, wins, validRevs: pool, revIdx: chosenIdx, lsr, fallback, reason, effDay, winIdx: idx, recIdx, lsrIdx};
 }
 
 function matchesFilter(t) {
@@ -5436,6 +5513,8 @@ function setLayer(k) {
   if (overlayTileLayer) { map.removeLayer(overlayTileLayer); overlayTileLayer = null; }
   const cfg = LAYERS[k];
   const isFile = location.protocol === "file:";
+  const mw = $("#mapWrap");
+  if (mw) mw.classList.toggle("sat-layer", k === "sat");
   baseTileLayer = L.tileLayer(isFile ? OFFLINE_TILE_SVG : cfg.url, {maxZoom: cfg.max, attribution: cfg.attr, crossOrigin: isFile || cfg.cors === false ? undefined : "anonymous"});
   baseTileLayer.addTo(map);
   if (cfg.overlay && !isFile) {
@@ -5720,7 +5799,7 @@ function drawOverview() {
       // diary map: your real route of that day is drawn already – no plan from the base on top, just the place
       col = regionCol(t);
     } else {
-      const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
+      const {fwd, rev, effDay} = getSelectedWindow(t, state.base, state.day);
       const pieces = [];
       let cur = [];
       const flush = () => { if (cur.length >= 2) pieces.push(cur); cur = []; };
@@ -5733,7 +5812,7 @@ function drawOverview() {
       fwd.forEach(s => addPts(getSegmentCoords(s, bInfo, t.transit?.startStop), hasRealPoly(s)));
       const fwdEnd = cur.length ? cur[cur.length - 1] : (pieces.length ? pieces[pieces.length - 1].slice(-1)[0] : null);
       const revFirst = rev.length ? getSegmentCoords(rev[0], t.transit?.endStop, bInfo)[0] : null;
-      const midSt = getMiddle(t, state.base, state.day, fwd, rev);
+      const midSt = getMiddle(t, state.base, effDay || state.day, fwd, rev);
       if (midSt && midSt.segs.length) {
         midSt.segs.forEach(s => addPts(getSegmentCoords(s), hasRealPoly(s)));
       } else {
@@ -5933,26 +6012,48 @@ function toggleDone(id) {
   if (!id || !BY_ID[id]) return;
   const tDict = T();
   const was = isDone(id);
+  let undo = null;
   if (was) {
+    // snapshot for "Undo": one tap must not silently lose all visit dates
+    const snap = {
+      done: Object.prototype.hasOwnProperty.call(state.done, id) ? state.done[id] : undefined,
+      log: Array.isArray(state.doneLog[id]) ? state.doneLog[id].slice() : undefined,
+      tl: []
+    };
     delete state.done[id];
     delete state.doneLog[id];
     saveDone();
     // Timeline matches of this tour no longer count as done
-    if (state.tl) { state.tl.items.forEach(it => { if (it.type === "tour" && it.id === id && (it.status === "yes" || it.status === "auto")) it.status = "no"; }); saveTl(); }
+    if (state.tl) { state.tl.items.forEach(it => { if (it.type === "tour" && it.id === id && (it.status === "yes" || it.status === "auto")) { snap.tl.push([it, it.status]); it.status = "no"; } }); saveTl(); }
+    undo = () => {
+      if (isDone(id)) return;
+      if (snap.done !== undefined) state.done[id] = snap.done;
+      if (snap.log) state.doneLog[id] = snap.log;
+      saveDone();
+      if (snap.tl.length) { snap.tl.forEach(([it, st]) => { if (it.status === "no") it.status = st; }); saveTl(); }
+      syncDoneUI(id);
+      toast(T().doneRestored);
+    };
   } else {
     const n = new Date();
     addDoneDate(id, `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`);
   }
+  syncDoneUI(id);
+  if (undo) toast(tDict.doneRemoved, {action: undo, label: tDict.tlUndo, ms: 6000});
+  else toast(tDict.doneAdded);
+}
+function syncDoneUI(id) {
+  const tDict = T();
+  const on = isDone(id);
   document.querySelectorAll(`#detailDoneBtn[data-done-id="${CSS && CSS.escape ? CSS.escape(id) : id}"]`).forEach(btn => {
-    btn.setAttribute("aria-pressed", String(!was));
-    const lbl = was ? tDict.doneAdd : tDict.doneRemove;
+    btn.setAttribute("aria-pressed", String(on));
+    const lbl = on ? tDict.doneRemove : tDict.doneAdd;
     btn.setAttribute("aria-label", lbl);
     btn.title = lbl;
   });
   renderList();
   if (state.tab === "gemerkt" && !state.sel) renderSavedView();
   if (state.tab === "tagebuch" && !state.sel) renderJournalView();
-  toast(was ? tDict.doneRemoved : tDict.doneAdded);
 }
 
 function isFav(id) {
@@ -6001,7 +6102,8 @@ function toggleFav(id) {
 
 function sheetCardHTML(t) {
   const tDict = T();
-  const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
+  const sw = getSelectedWindow(t, state.base, state.day);
+  const {fwd, rev} = sw;
   const dep = fwd[0]?.dep || "08:04";
   const arr = rev[rev.length - 1]?.arr || "18:42";
   const durMin = minDiff(dep, arr) || t.durationMin || 360;
@@ -6010,7 +6112,6 @@ function sheetCardHTML(t) {
   const regLbl = tDict.reg[t.region] || t.region || "";
   const imgSrc = tourImgSrc(t, "s");
   const selCls = t.id === state.mapSelectedId ? " is-selected" : "";
-  const sw = getSelectedWindow(t, state.base, state.day);
   const rideMin = sw.fwd.length ? minDiff(sw.fwd[0].dep, sw.fwd[sw.fwd.length - 1].arr) : 0;
   const rideLine = rideMin ? tDict.rideLine(`${Math.floor(rideMin / 60)}:${String(rideMin % 60).padStart(2, "0")} h`) : (tDict.diff[t.difficulty] || "");
   const kmLine = h.distKm ? `${Number(h.distKm).toFixed(1).replace(".", ",")} km${Number(h.elevGainM) > 0 ? ` · ↗${Math.round(Number(h.elevGainM))} m` : ""}` : "";
@@ -6115,7 +6216,7 @@ function drawSingle(t) {
   if (!t) return;
   const bInfo = getBaseInfo(state.base);
   const bounds = L.latLngBounds([[bInfo.lat, bInfo.lon]]);
-  const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
+  const {fwd, rev, effDay} = getSelectedWindow(t, state.base, state.day);
   const h = t.hike || {};
 
   if (h.hasGpx && h.distKm) {
@@ -6165,7 +6266,7 @@ function drawSingle(t) {
   });
 
   // Timetabled middle stage of ÖPNV round trips (e.g. Koblenz → Limburg)
-  const midSt = getMiddle(t, state.base, state.day, fwd, rev);
+  const midSt = getMiddle(t, state.base, effDay || state.day, fwd, rev);
   if (midSt && midSt.segs.length && (state.mapLegFilter || "all") === "all") {
     midSt.segs.forEach(s => {
       const pts = getSegmentCoords(s);
@@ -6450,11 +6551,19 @@ $("#miniBtn").addEventListener("click", () => {
   document.body.classList.remove("map-full-open");
   setTimeout(() => map.invalidateSize(), 150);
 });
+let gpsMarker = null;
 $("#gpsBtn").addEventListener("click", () => {
-  if (!navigator.geolocation) return;
+  if (!navigator.geolocation) { toast(T().gpsUnavailable); return; }
   navigator.geolocation.getCurrentPosition(pos => {
-    map.setView([pos.coords.latitude, pos.coords.longitude], 13);
-  }, () => {}, {timeout: 5000});
+    const ll = [pos.coords.latitude, pos.coords.longitude];
+    map.setView(ll, 13);
+    // show where you are (removed with the next fix)
+    if (gpsMarker) map.removeLayer(gpsMarker);
+    gpsMarker = L.layerGroup([
+      L.circle(ll, {radius: Math.min(pos.coords.accuracy || 0, 2000), color: "#2563eb", weight: 1, fillOpacity: 0.12, interactive: false}),
+      L.circleMarker(ll, {radius: 7, color: "#fff", weight: 2, fillColor: "#2563eb", fillOpacity: 1, interactive: false})
+    ]).addTo(map);
+  }, () => toast(T().gpsUnavailable), {timeout: 8000});
 });
 
 let mapMoveTimer = null;
@@ -6674,7 +6783,8 @@ function pickDiscoverTours(vis) {
   if (!vis || !vis.length) return {hero: null, more: []};
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  const isDaytime = !state.feasibleTime && nowMin >= 5 * 60 && nowMin < 18 * 60;
+  // the clock only matters when the selected day type is today (planning Saturday on a Friday afternoon must not drop tours)
+  const isDaytime = !state.feasibleTime && nowMin >= 5 * 60 && nowMin < 18 * 60 && linkDateIso(state.day) === isoDate(now);
 
   const entries = vis.map((t, idx) => {
     const win = getSelectedWindow(t, state.base, state.day);
@@ -7124,10 +7234,14 @@ function formatCountdown(totalSeconds) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+// below one hour in minutes ("42", unit "Min."), in the last minute "< 1" – never "0:00 h"
 function formatCountdownShort(totalSeconds) {
   const min = Math.max(0, Math.floor(totalSeconds / 60));
+  if (min < 1) return "< 1";
+  if (min < 60) return String(min);
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 }
+const countdownUnit = totalSeconds => totalSeconds >= 3600 ? "h" : (state.lang === "en" ? "min" : "Min.");
 
 function computeTripProgress(t, selWin) {
   const tDict = T();
@@ -7213,6 +7327,7 @@ function computeTripProgress(t, selWin) {
     phaseLbl,
     countdown: formatCountdown(remainSec),
     countdownShort: formatCountdownShort(remainSec),
+    countdownUnit: countdownUnit(remainSec),
     pct: Math.max(0, Math.min(100, pct)),
     sitePct: phase === "before" || phase === "out" ? 0 : phase === "site" ? Math.round(((nowMin - fwdArrMin) / Math.max(1, stayMin)) * 100) : 100,
     phase,
@@ -7235,6 +7350,8 @@ function updateTripCountdown() {
   const nxEl = $("#tripNextStep");
   if (phEl) phEl.textContent = prog.phaseLbl;
   if (cdEl) cdEl.textContent = prog.countdownShort;
+  const cuEl = $("#tripCountdownUnit");
+  if (cuEl) cuEl.textContent = prog.countdownUnit;
   if (barEl) barEl.style.width = `${prog.sitePct}%`;
   if (nxEl) nxEl.textContent = `${T().tripNextStep}: ${prog.nextText}`;
   if (prog.phase !== resolved.phase0) renderTripView();
@@ -7474,7 +7591,7 @@ function renderTripView() {
 
     <div class="trip-now">
       <div class="trip-phase-lbl" id="tripPhaseLbl">${esc(prog.phaseLbl)}</div>
-      <div class="trip-big"><span class="trip-countdown-val" id="tripCountdownVal">${esc(prog.countdownShort)}</span><span class="trip-big-unit">h</span></div>
+      <div class="trip-big"><span class="trip-countdown-val" id="tripCountdownVal">${esc(prog.countdownShort)}</span><span class="trip-big-unit" id="tripCountdownUnit">${esc(prog.countdownUnit)}</span></div>
       ${stepsHtml}
       <div class="trip-next-step" id="tripNextStep" hidden>${esc(tDict.tripNextStep)}: ${esc(prog.nextText)}</div>
     </div>
@@ -7498,7 +7615,7 @@ function renderTripView() {
       <button type="button" class="act primary" id="tripOpenAppSheetBtn">${esc(tDict.tripAppBtn)}</button>
     </div>
     <button type="button" class="link-btn" id="tripStopBtn">${esc(tDict.tripEndBtn)}</button>
-  </div>`;
+  </div>${sharedTripsListHTML()}`;
   startTripTicker();
 }
 
@@ -7551,7 +7668,7 @@ $("#savedView")?.addEventListener("click", e => {
     if (area) area.value = json;
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       try {
-        navigator.clipboard.writeText(json).then(() => toast(T().savedCopied), () => {});
+        navigator.clipboard.writeText(json).then(() => toast(T().savedCopied), () => toast(T().copyFailed));
       } catch (err) {}
     } else {
       toast(T().savedCopied);
@@ -7619,7 +7736,9 @@ $("#tripView")?.addEventListener("click", e => {
     return;
   }
   if (e.target.closest("#tripOpenDetailBtn")) {
-    openTour(t.id);
+    // same base and day: the tour page shows the departure and return chosen for the trip
+    const same = trip.base === state.base && trip.day === state.day;
+    openTour(t.id, same ? {win: {winIdx: selWin.winIdx, revIdx: selWin.revIdx}} : undefined);
     return;
   }
   if (e.target.closest("#tripOpenAppSheetBtn")) {
@@ -7744,7 +7863,7 @@ function renderList() {
   const vis = TOURS.filter(matchesFilter);
   renderDiscoverHighlights(vis);
   if (!vis.length) {
-    $("#list").innerHTML = `<div class="box">${state.lang === "en" ? "No tours match your filter." : "Keine Touren für diesen Filter gefunden."}</div>`;
+    $("#list").innerHTML = `<div class="box">${state.lang === "en" ? "No tours match your filter." : "Keine Touren für diesen Filter gefunden."}${state.q ? "" : ` <button type="button" class="act" id="emptyResetBtn">${esc(T().filterReset)}</button>`}</div>`;
     return;
   }
   const tDict = T();
@@ -7780,6 +7899,12 @@ function renderList() {
 }
 
 $("#list").addEventListener("click", e => {
+  if (e.target.closest("#emptyResetBtn")) {
+    // everything "Alle" resets, plus the stored "hide tours done"
+    if (state.hideDone) { state.hideDone = false; store.set("hideDone", false); const c = $("#hideDoneChk"); if (c) c.checked = false; }
+    document.querySelector('#pills .pill[data-f="all"]')?.click();
+    return;
+  }
   const favBtn = e.target.closest(".fav-btn[data-fav-id]");
   if (favBtn) {
     e.stopPropagation();
@@ -8128,7 +8253,7 @@ function creditHTML(t) {
   return `<div class="credit">📷 ${esc(artist)} · <a href="${esc(page)}" target="_blank" rel="noopener">Wikimedia Commons</a> · <a href="${esc(licUrl)}" target="_blank" rel="noopener">${esc(lic)}</a></div>`;
 }
 
-function renderSegmentStep(s, idx, allSegs, globalOffset) {
+function renderSegmentStep(s, idx, allSegs, globalOffset, dayKey) {
   const tDict = T();
   const mode = String(s.mode || (s.kind === "walk" ? "walk" : "re")).toLowerCase();
   const bgCol = MODE_COLORS[mode] || "#0F4C5C";
@@ -8171,7 +8296,7 @@ function renderSegmentStep(s, idx, allSegs, globalOffset) {
   const stepFrom = s.from || getBaseInfo(state.base);
   const stepTo = s.to || {name: toName};
   const isRide = s.kind !== "walk" && s.kind !== "hike";
-  const stepDbUrl = isRide ? buildDbUrl(stepFrom, stepTo, state.day, dep) : "";
+  const stepDbUrl = isRide ? buildDbUrl(stepFrom, stepTo, dayKey || state.day, dep) : "";   // dayKey: day whose times are shown
   const stepGmUrl = buildGmapsUrl(stepFrom, s.to || {lat: 49.35, lon: 8.15}, isRide ? "transit" : "walking");
 
   return `<div class="st" id="tl-step-${stepId}" data-step="${stepId}" data-i="${stepId}" style="--mc:${bgCol}">
@@ -8310,9 +8435,10 @@ function isPkgInstalled(pkg) {
 
 function buildDetailUrls(t, baseKey, dayKey, winOpts) {
   const bKey = baseKey || state.base;
-  const dKey = dayKey || state.day;
   const bInfo = getBaseInfo(bKey);
-  const selWin = getSelectedWindow(t, bKey, dKey, winOpts);
+  const selWin = getSelectedWindow(t, bKey, dayKey || state.day, winOpts);
+  // on a day without connections the times come from another day type: the links must search on that day
+  const dKey = selWin.effDay || dayKey || state.day;
   const {fwd} = selWin;
   const title = tourTitle(t);
   const h = t.hike || {};
@@ -8765,19 +8891,30 @@ document.body.classList.toggle("dt-pinned", state.mapPinned);
 
 if (MOBILE_MQ.addEventListener) MOBILE_MQ.addEventListener("change", () => { if (state.sel) placeDetailParts(); });
 
+// age of the offline timetable (own tours are loaded live and have none)
+function dataStandHTML(t) {
+  if (t.source === "user") return "";
+  const m = String(DATA.generated || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return "";
+  const days = Math.floor((Date.now() - new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00`).getTime()) / 86400000);
+  const tDict = T();
+  return `<p class="data-stand${days > 60 ? " old" : ""}">${esc(tDict.dataStand(`${m[3]}.${m[2]}.${m[1]}`, days > 60))}</p>`;
+}
+
 function renderDetailInner(t) {
   if (!t) return;
   const tDict = T();
   const urls = buildDetailUrls(t);
   const {bInfo, selWin, dep, hasTrack, destStop, endStop, mapyUrl} = urls;
   const {fwd, rev, wins, validRevs, revIdx, lsr, fallback, reason, winIdx, recIdx, lsrIdx} = selWin;
+  const effDay = selWin.effDay || state.day;
   const title = tourTitle(t);
   const sub = tourSub(t);
   const h = t.hike || {};
   const arr = rev[rev.length - 1]?.arr || "–";
   const fwdArr = fwd[fwd.length - 1]?.arr || "–";
   const revDep = rev[0]?.dep || "–";
-  const midSt = getMiddle(t, state.base, selWin.fallback ? "wd" : state.day, fwd, rev);
+  const midSt = getMiddle(t, state.base, effDay, fwd, rev);
   const hasMid = Boolean(midSt && midSt.segs.length);
   const stayMin = (fwd.length && rev.length) ? Math.max(0, minDiff(fwdArr, revDep)) : 0;
   const diffLbl = tDict.diff[t.difficulty] || t.difficulty || "leicht";
@@ -8924,8 +9061,8 @@ function renderDetailInner(t) {
   const lsrDep = lsr?.dep || revDep;
   const lsrArr = lsr?.arr || arr;
 
-  const fwdStepsHtml = fwd.map((s, i) => renderSegmentStep(s, i, fwd, 0)).join("");
-  const revStepsHtml = rev.map((s, i) => renderSegmentStep(s, i, rev, fwd.length)).join("");
+  const fwdStepsHtml = fwd.map((s, i) => renderSegmentStep(s, i, fwd, 0, effDay)).join("");
+  const revStepsHtml = rev.map((s, i) => renderSegmentStep(s, i, rev, fwd.length, effDay)).join("");
 
   const sunTxt = tourText("sun", t);
   const tipsTxt = tourText("tips", t);
@@ -8997,8 +9134,8 @@ function renderDetailInner(t) {
   if (rev.length) dayRows.push({time: arr, name: tDict.backIn(bInfo.name), html: `<div class="dl-sub">${esc(tDict.lastSafeReturnShort(lsrDep))}</div>`});
   const dayLineHtml = dayRows.length ? `<ol class="day-line">${dayRows.map(r => `<li class="${r.cls || ""}"><time>${esc(r.time)}</time><div class="dl-body"><strong>${esc(r.name)}</strong>${r.html}</div></li>`).join("")}</ol>` : "";
   const dayDateLbl = (() => {
-    const d = new Date(linkDateIso(state.day) + "T12:00:00");
-    if (isNaN(d)) return tDict.dayLong[state.day];
+    const d = new Date(linkDateIso(effDay) + "T12:00:00");
+    if (isNaN(d)) return tDict.dayLong[effDay];
     const wd = d.toLocaleDateString(state.lang === "en" ? "en-GB" : "de-DE", {weekday: "short"}).replace(/\.$/, "");
     return state.lang === "en" ? `${wd} ${d.getDate()}/${d.getMonth() + 1}` : `${wd} ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.`;
   })();
@@ -9045,7 +9182,7 @@ function renderDetailInner(t) {
       <section class="dt-page" id="dtPage-tag" data-page="tag" role="tabpanel">
         ${phBoxHTML(t)}
         ${rcBoxHTML(t)}
-        ${fallback ? `<div class="box"><span class="chip warn">${esc(tDict.unroutableNotice(reason))}</span></div>` : ""}
+        ${fallback ? `<div class="box"><span class="chip warn">${esc(effDay !== state.day ? tDict.unroutableDayNotice(tDict.dayLong[state.day], tDict.dayLong[effDay], dayDateLbl, reason) : tDict.unroutableNotice(reason))}</span>${t.source === "user" && t.plans?.[state.base]?.[state.day]?.failed ? `<button type="button" class="act" id="livePlanRetryBtn">${esc(tDict.livePlanRetry)}</button>` : ""}</div>` : ""}
         ${kpiHtml}
         <div class="box day-flow-box">
           <div class="box-head"><h4>${esc(tDict.yourDay(dayDateLbl))}</h4><a class="box-link" href="#detailTimes" data-a="times">${esc(tDict.changeTimes)}</a></div>
@@ -9065,7 +9202,8 @@ function renderDetailInner(t) {
       <div class="box schedule-box" id="detailTimes">
         <h4>${esc(tDict.changeTimes)}</h4>
         <div class="detail-bar-slot" id="detailBarSlot"></div>
-        <h4 class="sub-h">${esc(tDict.windowsTitle)} · ${esc(tDict.dayLong[state.day])}</h4>
+        <h4 class="sub-h">${esc(tDict.windowsTitle)} · ${esc(tDict.dayLong[effDay])}</h4>
+        ${dataStandHTML(t)}
         ${tpHtml}
         ${winsHtml}
         <h4 style="margin-top:10px">⏱ ${esc(tDict.stayChooserTitle)}</h4>
@@ -9135,6 +9273,7 @@ function renderDetailInner(t) {
         <span>${esc(tDict.connectBtn)}</span>
         <span class="sticky-app-pill">${esc(prefMeta.short)}</span>
       </button>
+      ${state.directOpen ? `<button type="button" class="act sticky-more" id="appSheetMoreBtn" aria-label="${esc(tDict.appSheetMore)}" title="${esc(tDict.appSheetMore)}">⋯</button>` : ""}
       <a class="act primary" href="${esc(mapyUrl)}" target="_blank" rel="noopener" data-app="mapy">${esc(mapyLabel)}</a>
       <button type="button" class="act" id="gpxBtn" data-a="gpx">${esc(gpxLabel)}</button>
     </div>
@@ -9180,10 +9319,18 @@ $("#detail").addEventListener("click", e => {
     openAppSheet();
     return;
   }
+  if (e.target.closest("#appSheetMoreBtn")) {
+    openAppSheet();
+    return;
+  }
   const timesLink = e.target.closest("[data-a='times']");
   if (timesLink) {
     e.preventDefault();
     dtShowPage("fahrten", {target: "#detailTimes"});
+    return;
+  }
+  if (e.target.closest("#livePlanRetryBtn")) {
+    retryLivePlan(BY_ID[state.sel]);
     return;
   }
   if (e.target.closest("#dtPinBtn")) {
@@ -9272,6 +9419,12 @@ $("#appSheet")?.addEventListener("click", e => {
   if (chk) {
     state.directOpen = chk.checked;
     store.set("directOpen", state.directOpen);
+    // the ⋯ next to "Connection" is the way back to this sheet: show/hide it at once, and say so
+    const tDict = T();
+    const more = $("#appSheetMoreBtn"), conn = $("#openAppSheetBtn");
+    if (state.directOpen && !more && conn) conn.insertAdjacentHTML("afterend", `<button type="button" class="act sticky-more" id="appSheetMoreBtn" aria-label="${esc(tDict.appSheetMore)}" title="${esc(tDict.appSheetMore)}">⋯</button>`);
+    if (!state.directOpen && more) more.remove();
+    toast(state.directOpen ? tDict.directOpenOn(tDict.appName[state.prefApp] || state.prefApp) : tDict.directOpenOff, {ms: 4500});
     return;
   }
   const trackLink = e.target.closest("[data-sheet-track]");
@@ -9548,8 +9701,15 @@ function regionOfCoord(lat, lon) {   // scripts/build_catalog.region_from_coord
 /* --- Transitous (live, CORS open): nearest stop and connections --- */
 const TRANSITOUS = "https://api.transitous.org/api/v1";
 const TRANSIT_MODES = "REGIONAL_RAIL,REGIONAL_FAST_RAIL,SUBURBAN,METRO,TRAM,BUS,FERRY,ODM";
+// fetch with a time limit: in a dead spot a request must not stay "loading" forever
+async function fetchT(url, ms = 12000) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+  try { return await fetch(url, ctl ? {signal: ctl.signal} : undefined); }
+  finally { if (timer) clearTimeout(timer); }
+}
 async function nearestStop(lat, lon) {
-  const r = await fetch(`${TRANSITOUS}/reverse-geocode?place=${lat},${lon}&type=STOP`);
+  const r = await fetchT(`${TRANSITOUS}/reverse-geocode?place=${lat},${lon}&type=STOP`);
   const arr = r.ok ? await r.json() : [];
   const best = (arr || []).map(s => ({s, d: haversineM([lat, lon], [s.lat, s.lon])})).sort((a, b) => a.d - b.d)[0];
   return best ? {stop: {name: best.s.name, lat: best.s.lat, lon: best.s.lon, transitousId: best.s.id}, distM: Math.round(best.d)} : null;
@@ -9594,7 +9754,7 @@ async function motisPlan(from, to, dateIso, startLocalHour, windowSec) {
   const startUtcHour = startLocalHour - berlinOffsetH(dateIso);
   const time = `${dateIso}T${String(startUtcHour).padStart(2, "0")}:00:00Z`;
   const url = `${TRANSITOUS}/plan?fromPlace=${from.lat},${from.lon}&toPlace=${to.lat},${to.lon}&time=${time}&transitModes=${TRANSIT_MODES}&minTransferTime=4&searchWindow=${windowSec}&numItineraries=10&maxPreTransitTime=1500&maxPostTransitTime=1500`;
-  const r = await fetch(url);
+  const r = await fetchT(url, 15000);
   if (!r.ok) throw new Error(`Transitous ${r.status}`);
   const d = await r.json();
   const seen = new Set();
@@ -9641,13 +9801,35 @@ async function ensureLivePlan(t) {
   if (cur && (cur.fwd?.length || cur.tried || cur.loading)) return;   // one live request per base/day
   t.plans[base][day] = {fallback: true, loading: true, reason: T().importLoading, fwd: [], rev: [], alts_fwd: [], alts_rev: []};
   try {
+    if (t.transit && t.transit.stopsPending) await resolvePendingStops(t);
     const p = await buildLivePlan(t, base, day);
     p.tried = true;
     t.plans[base][day] = p;
   } catch (e) {
-    t.plans[base][day] = {fallback: true, tried: true, reason: T().importOffline, fwd: [], rev: [], alts_fwd: [], alts_rev: []};
+    // failed: may be loaded again (button on the tour page, or automatically when the device is back online)
+    t.plans[base][day] = {fallback: true, tried: true, failed: true, reason: T().importOffline, fwd: [], rev: [], alts_fwd: [], alts_rev: []};
   }
   if (state.sel === t.id) { renderDetail(t); drawSingle(t); } else renderList();
+}
+function retryLivePlan(t) {
+  const p = t && t.plans && t.plans[state.base] && t.plans[state.base][state.day];
+  if (!p || !p.failed) return;
+  delete t.plans[state.base][state.day];
+  ensureLivePlan(t);
+  if (state.sel === t.id) renderDetail(t);
+}
+window.addEventListener("online", () => { const t = state.sel && BY_ID[state.sel]; if (t && t.source === "user") retryLivePlan(t); });
+// a GPX imported offline starts at the track ends; the stops are looked up on the first online opening
+async function resolvePendingStops(t) {
+  const h = t.hike || {};
+  const [s0, s1] = await Promise.all([nearestStop(h.startCoord[0], h.startCoord[1]), nearestStop(h.endCoord[0], h.endCoord[1])]);
+  if (!s0 || !s1) throw new Error("no stops");
+  const tDict = T();
+  Object.assign(t.transit, {startStop: s0.stop, endStop: s1.stop, walkToStartM: s0.distM, walkFromEndM: s1.distM});
+  delete t.transit.stopsPending;
+  t.subtitle = {de: tDict.importSub(s0.stop.name, s1.stop.name), en: tDict.importSub(s0.stop.name, s1.stop.name)};
+  t.places = [s0.stop.name, s1.stop.name];
+  saveUserTours();
 }
 
 /* own tours persist in localStorage (without plans – those are fetched live) */
@@ -9663,7 +9845,12 @@ async function importGpxTour(xml, fileName) {
   try {
     [s0, s1] = await Promise.all([nearestStop(g.start[0], g.start[1]), nearestStop(g.end[0], g.end[1])]);
   } catch (e) {}
-  if (!s0 || !s1) { toast(tDict.importOffline); return; }
+  // offline: keep the track anyway, with its ends as provisional start/end (stops follow when online)
+  const pending = !s0 || !s1;
+  if (pending) {
+    s0 = {stop: {name: tDict.gpxStartPt, lat: g.start[0], lon: g.start[1]}, distM: 0};
+    s1 = {stop: {name: tDict.gpxEndPt, lat: g.end[0], lon: g.end[1]}, distM: 0};
+  }
   const id = `user-${Date.now().toString(36)}`;
   const ring = haversineM(g.start, g.end) < 300;
   const t = {
@@ -9672,7 +9859,7 @@ async function importGpxTour(xml, fileName) {
     title: {de: g.name, en: g.name},
     subtitle: {de: tDict.importSub(s0.stop.name, s1.stop.name), en: tDict.importSub(s0.stop.name, s1.stop.name)},
     places: [s0.stop.name, s1.stop.name],
-    transit: {kind: "gpx_linked", startStop: s0.stop, endStop: s1.stop, vias: [], walkToStartM: s0.distM, walkFromEndM: s1.distM},
+    transit: Object.assign({kind: "gpx_linked", startStop: s0.stop, endStop: s1.stop, vias: [], walkToStartM: s0.distM, walkFromEndM: s1.distM}, pending ? {stopsPending: true} : {}),
     hike: {hasGpx: true, distKm: g.distKm, elevGainM: g.up, elevLossM: g.down, walkMin: g.walkMin, poly5: g.poly5, elevProfile: g.prof,
       startCoord: [g.start[0], g.start[1]], endCoord: [g.end[0], g.end[1]]},
     durationMin: g.walkMin + 240, plans: {}, importedAt: new Date().toISOString()
@@ -9681,7 +9868,7 @@ async function importGpxTour(xml, fileName) {
   TOURS.push(t);
   BY_ID[id] = t;
   saveUserTours();
-  toast(tDict.importDone(g.name));
+  toast(pending ? tDict.importDoneOffline(g.name) : tDict.importDone(g.name));
   openTour(id);
   ensureLivePlan(t);
 }
@@ -9691,6 +9878,10 @@ function deleteUserTour(id) {
   TOURS.splice(i, 1);
   delete BY_ID[id];
   saveUserTours();
+  // no leftovers of the deleted tour (marks, favourites, a running trip)
+  if (Object.prototype.hasOwnProperty.call(state.done, id) || state.doneLog[id]) { delete state.done[id]; delete state.doneLog[id]; saveDone(); }
+  if (state.favs.includes(id)) { state.favs = state.favs.filter(x => x !== id); saveFavs(); }
+  if (state.activeTrip && state.activeTrip.tourId === id) stopTrip();
   if (state.sel === id) closeTour();
   renderList();
 }
@@ -10022,7 +10213,7 @@ function renderJournalView() {
   </div>`;
 }
 $("#journalView")?.addEventListener("click", e => {
-  if (e.target.closest("#jrTlBtn")) { setTab("gemerkt"); openTlReview(); return; }
+  if (e.target.closest("#jrTlBtn")) { setTab("gemerkt"); openTlReview("tagebuch"); return; }
   if (e.target.closest("#jrMapBtn")) {
     const yr = state.jrYear === null ? "all" : state.jrYear;
     setTab("karte");
@@ -10317,7 +10508,9 @@ function tlDecide(it, act) {
   renderList();
   renderSavedView();
 }
-function openTlReview() {
+// from: the tab the review was opened from ("‹ back" returns there, e.g. to the diary)
+function openTlReview(from) {
+  state.tlFrom = from === "tagebuch" ? "tagebuch" : null;
   state.tlOpen = true;
   state.tlFilter = tlCounts().pending ? "pending" : "done";
   renderSavedView();
@@ -10325,6 +10518,8 @@ function openTlReview() {
 }
 function closeTlReview() {
   state.tlOpen = false;
+  const from = state.tlFrom; state.tlFrom = null;
+  if (from) { setTab(from); return; }
   renderSavedView();
   window.scrollTo({top: 0, behavior: "instant"});
 }
@@ -10333,7 +10528,7 @@ const TL_MODE_ICO = {IN_TRAIN: "🚆", IN_BUS: "🚌", IN_TRAM: "🚋", IN_SUBWA
 const tlModeIco = m => ownVal(TL_MODE_ICO, m) || "";
 /* ---------- the reconstructed day (legs from the Timeline, lines matched to the timetable) ---------- */
 const RC_COL = {rb: MODE_COLORS.rb, re: MODE_COLORS.re, ice: "#be123c", sbahn: MODE_COLORS.sbahn, tram: MODE_COLORS.tram, subway: "#1d4ed8",
-  bus: MODE_COLORS.bus, ferry: MODE_COLORS.ferry, car: "#475569", bike: "#65a30d", walk: "#15803D", other: "#64748b"};
+  bus: MODE_COLORS.bus, ferry: MODE_COLORS.ferry, car: "#475569", bike: "#4d7c0f", walk: "#15803D", other: "#64748b"};
 const rcCol = m => ownVal(RC_COL, m) || "#64748b";
 const rcIsRide = lg => lg && lg.m !== "stay" && lg.m !== "walk";
 function rcMin(a, b) {
@@ -10575,6 +10770,14 @@ function phOpenBox(id) {
     document.body.appendChild(el);
     el.addEventListener("click", e => {
       const b = e.target.closest("[data-phx]");
+      if (b && b.dataset.phx === "tour") {
+        e.stopPropagation();
+        const id = b.dataset.tour;
+        phCloseBox();
+        // after the viewer's own history entry is gone, otherwise "back" would take the tour away again
+        setTimeout(() => { if (BY_ID[id]) openTour(id); }, 350);
+        return;
+      }
       if (b) { e.stopPropagation(); b.dataset.phx === "close" ? phCloseBox() : phStep(b.dataset.phx === "next" ? 1 : -1); return; }
       if (e.target === el) phCloseBox();
     });
@@ -10610,7 +10813,15 @@ function phShow() {
   const t = ownVal(BY_ID, r.tour);
   b.el.setAttribute("aria-label", tDict.phDialog);
   b.el.querySelector(".ph-img").src = phUrl(r, "m");
-  b.el.querySelector(".ph-cap").textContent = [t ? tourTitle(t) : "", tlFmtDate(r.d, true) + (r.t ? ` · ${r.t}` : ""), `${b.i + 1}/${b.list.length}`].filter(Boolean).join(" · ");
+  const cap = b.el.querySelector(".ph-cap");
+  cap.textContent = [t ? tourTitle(t) : "", tlFmtDate(r.d, true) + (r.t ? ` · ${r.t}` : ""), `${b.i + 1}/${b.list.length}`].filter(Boolean).join(" · ");
+  // from the diary or its map: a way to the tour the photo belongs to
+  if (t && state.sel !== t.id) {
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "ph-tour"; go.dataset.phx = "tour"; go.dataset.tour = t.id;
+    go.textContent = T().phToTour;
+    cap.appendChild(go);
+  }
   const x = b.el.querySelector(".ph-x"); x.textContent = "×"; x.setAttribute("aria-label", tDict.phCloseLbl);
   const p = b.el.querySelector(".prev"), n = b.el.querySelector(".next");
   p.setAttribute("aria-label", tDict.phPrev); n.setAttribute("aria-label", tDict.phNext);
@@ -10790,7 +11001,7 @@ function renderTlReview() {
   saved.innerHTML = `<div class="saved-shell tl-shell">
     <div class="tab-head">
       <div class="tab-head-text">
-        <button type="button" class="tl-back" id="tlBackBtn">‹ ${esc(tDict.navGemerkt)}</button>
+        <button type="button" class="tl-back" id="tlBackBtn">‹ ${esc(state.tlFrom === "tagebuch" ? tDict.navTagebuch : tDict.navGemerkt)}</button>
         <h1 class="tab-title">${esc(tDict.tlTitle)}</h1>
         ${rg.length === 2 ? `<span class="tab-kicker">${esc(tDict.tlRange(tlFmtDate(rg[0]), tlFmtDate(rg[1])))}</span>` : ""}
       </div>
@@ -10831,8 +11042,8 @@ function tlDrawMap(card, it) {
     const lines = [];
     const hp = hikePolyPts(t);
     if (hp.length >= 2) lines.push(hp);
-    const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
-    const mid = getMiddle(t, state.base, state.day, fwd, rev);
+    const {fwd, rev, effDay} = getSelectedWindow(t, state.base, state.day);
+    const mid = getMiddle(t, state.base, effDay || state.day, fwd, rev);
     [...fwd, ...(mid && mid.segs ? mid.segs : []), ...rev].forEach(s => { const c = getSegmentCoords(s); if (c.length >= 2) lines.push(c); });
     lines.forEach(c => L.polyline(c, {color: "#0F4C5C", weight: 5, opacity: 0.7, interactive: false}).addTo(tlMapLayers));
   }
@@ -11009,8 +11220,9 @@ function openTour(id, opts) {
   state.mapLegFilter = "all";
   document.querySelectorAll(".leg-toggle button[data-leg]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.leg === "all")));
   state.sel = id;
-  state.winIdx = null;
-  state.revIdx = null;
+  // opts.win: keep a departure/return chosen elsewhere (e.g. in "Unterwegs")
+  state.winIdx = opts && opts.win && opts.win.winIdx != null ? opts.win.winIdx : null;
+  state.revIdx = opts && opts.win && opts.win.revIdx != null ? opts.win.revIdx : null;
   document.body.classList.add("detail-open");
   renderHeader();
   renderTabViews();
@@ -11231,7 +11443,7 @@ $("#pills").addEventListener("click", e => {
       state.filtersOpen = true;
     }
   } else if (f === "my_tours" || f === "curated" || f === "own") {
-    state.sourceFilter = f;
+    state.sourceFilter = state.sourceFilter === f ? null : f;   // second tap deselects (like the region pills)
   } else if (["pfaelzerwald", "schwarzwald", "odenwald"].includes(f)) {
     state.regionFilter = state.regionFilter === f ? null : f;
   } else if (f === "loop") {
@@ -11362,13 +11574,25 @@ $("#mapRegions")?.addEventListener("click", e => {
   renderMapRegions();
 });
 
-$("#q").addEventListener("input", e => {
-  state.q = (e.target.value || "").trim();
+// search: re-render after a short typing pause, not on every letter (list + map are rebuilt completely)
+let qTimer = null;
+function applySearch() {
+  clearTimeout(qTimer); qTimer = null;
+  const q = ($("#q").value || "").trim();
+  if (q === state.q) return;
+  state.q = q;
   renderList();
   drawOverview();
   if (state.tab === "karte" && !state.sel) renderMapSheet();
+}
+$("#q").addEventListener("input", e => {
+  clearTimeout(qTimer);
+  // emptying the field applies at once
+  if (!(e.target.value || "").trim()) applySearch(); else qTimer = setTimeout(applySearch, 160);
 });
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter") applySearch(); });
 $("#qClear").addEventListener("click", () => {
+  clearTimeout(qTimer); qTimer = null;
   $("#q").value = "";
   state.q = "";
   renderList();
@@ -11438,7 +11662,7 @@ async function runNominatimSearch() {
   }
   try {
     const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=5`);
-    if (!r.ok) { box.innerHTML = ""; return; }
+    if (!r.ok) { box.innerHTML = `<div style="font-size:12px;color:var(--muted)">${esc(T().geoSearchFailed)}</div>`; return; }
     const items = await r.json();
     if (!Array.isArray(items) || !items.length) {
       box.innerHTML = `<div style="font-size:12px;color:var(--muted)">${state.lang === "en" ? "No results found" : "Keine Treffer"}</div>`;
@@ -11449,7 +11673,7 @@ async function runNominatimSearch() {
       return `<button type="button" class="geo-item" data-name="${esc(nm)}" data-lat="${Number(it.lat)}" data-lon="${Number(it.lon)}">${esc(nm)}</button>`;
     }).join("");
   } catch (err) {
-    box.innerHTML = "";
+    box.innerHTML = `<div style="font-size:12px;color:var(--muted)">${esc(T().geoSearchFailed)}</div>`;
   }
 }
 
@@ -11484,7 +11708,7 @@ $("#homeGpsBtn").addEventListener("click", () => {
     renderHeader();
     if (state.tab === "tagebuch" && !state.sel) renderJournalView();
     closeHomeModal();
-  }, () => {}, {timeout: 5000});
+  }, () => toast(T().gpsUnavailable), {timeout: 8000});
 });
 
 $("#saveHomeBtn").addEventListener("click", () => {
@@ -11546,7 +11770,6 @@ if (window.matchMedia) {
 if (NATIVE && typeof NATIVE.contentReady === "function") {
   requestAnimationFrame(() => { try { NATIVE.contentReady(performance.now()); } catch (e) {} });
 }
-if (!NATIVE && state.activeTrip && state.activeTrip.reminder) armInPageReminder(state.activeTrip.reminder);
 
 if (/[?&]share=1\b/.test(location.search) && "caches" in window) {
   history.replaceState(null, "", location.pathname);
