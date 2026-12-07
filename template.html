@@ -2050,6 +2050,8 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .saved-card[data-region="pfaelzerwald"] { border-left: 3px solid var(--reg-pfalz); }
 /* Tagebuch (journal) */
 .jr-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+/* very narrow phones (≤ 380 px): 2 × 2 instead of 4 cramped tiles; Oliver's 412-px phone keeps 4 columns */
+@media (max-width: 380px) { .jr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .jr-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 8px; text-align: center; min-width: 0; }
 .jr-stat b { display: block; font-family: var(--font-display); font-size: 21px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--text); }
 .jr-stat span { display: block; font-size: 11.5px; line-height: 1.25; color: var(--text-2); margin-top: 2px; hyphens: manual; overflow-wrap: anywhere; }
@@ -2202,6 +2204,9 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .ph-nav[hidden] { display: none; }
 .ph-x:focus-visible, .ph-nav:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .ph-cap { position: absolute; left: 12px; right: 12px; bottom: max(14px, env(safe-area-inset-bottom)); color: #fff; font-size: 13.5px; text-align: center; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.data-stand { margin: -4px 0 8px; font-size: 12px; color: var(--muted); }
+.data-stand.old { color: var(--warn, #b45309); font-weight: 600; }
+.ph-tour { display: block; margin: 8px auto 0; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255,255,255,.92); color: #0F2A24; font: inherit; font-weight: 700; text-shadow: none; cursor: pointer; }
 body.ph-open { overflow: hidden; }
 .jr-lines .rc-chip { font-size: 10.5px; padding: 3px 5px; }
 .tlr-acts .act { padding: 8px 12px; font-size: 13px; }
@@ -3286,6 +3291,7 @@ const I18N = {
     phOpenLbl: (d, t) => `Foto vom ${d}${t ? `, ${t} Uhr` : ""} öffnen`,
     phDialog: "Dein Foto",
     phCloseLbl: "Foto schließen",
+    phToTour: "Zur Tour ›",
     phPrev: "Vorheriges Foto",
     phNext: "Nächstes Foto",
     phStored: n => `${n} ${n === 1 ? "eigenes Foto" : "eigene Fotos"} auf diesem Gerät`,
@@ -3386,6 +3392,11 @@ const I18N = {
     doneAdded: "Als gemacht markiert ✓",
     doneRemoved: "Markierung entfernt",
     doneRestored: "Markierung und Besuchsdaten wiederhergestellt",
+    filterReset: "Alle Filter zurücksetzen",
+    dataStand: (d, old) => `Fahrplanstand ${d}${old ? " – älter als 60 Tage, Zeiten vor der Fahrt prüfen" : ""}`,
+    gpsUnavailable: "Standort nicht verfügbar (GPS aus, keine Berechtigung oder kein Empfang)",
+    geoSearchFailed: "Suche nicht möglich – sie braucht Internet",
+    copyFailed: "Kopieren nicht möglich – bitte den Text oben markieren und kopieren",
     storeFull: "⚠️ App-Speicher voll – die letzte Änderung wurde NICHT gespeichert. In der Zeitachsen-Prüfung (Gemerkt) „Zeitachsen-Daten vom Gerät löschen“ – deine Entscheidungen bleiben – und erneut versuchen.",
     doneChip: "Gemacht",
     doneOn: d => `Gemacht am ${d}`,
@@ -3712,6 +3723,7 @@ const I18N = {
     phOpenLbl: (d, t) => `Open photo from ${d}${t ? `, ${t}` : ""}`,
     phDialog: "Your photo",
     phCloseLbl: "Close photo",
+    phToTour: "Open tour ›",
     phPrev: "Previous photo",
     phNext: "Next photo",
     phStored: n => `${n} of your ${n === 1 ? "photo" : "photos"} on this device`,
@@ -3812,6 +3824,11 @@ const I18N = {
     doneAdded: "Marked as done ✓",
     doneRemoved: "Mark removed",
     doneRestored: "Mark and visit dates restored",
+    filterReset: "Reset all filters",
+    dataStand: (d, old) => `Timetable as of ${d}${old ? " – older than 60 days, check times before you go" : ""}`,
+    gpsUnavailable: "Location not available (GPS off, no permission or no signal)",
+    geoSearchFailed: "Search not possible – it needs internet",
+    copyFailed: "Copying not possible – please select and copy the text above",
     storeFull: "⚠️ App storage full – the last change was NOT saved. In the Timeline review (Saved) use “Delete Timeline data from this device” – your decisions stay – and try again.",
     doneChip: "Done",
     doneOn: d => `Done on ${d}`,
@@ -5114,7 +5131,7 @@ function drawOverview() {
       // diary map: your real route of that day is drawn already – no plan from the base on top, just the place
       col = regionCol(t);
     } else {
-      const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
+      const {fwd, rev, effDay} = getSelectedWindow(t, state.base, state.day);
       const pieces = [];
       let cur = [];
       const flush = () => { if (cur.length >= 2) pieces.push(cur); cur = []; };
@@ -5127,7 +5144,7 @@ function drawOverview() {
       fwd.forEach(s => addPts(getSegmentCoords(s, bInfo, t.transit?.startStop), hasRealPoly(s)));
       const fwdEnd = cur.length ? cur[cur.length - 1] : (pieces.length ? pieces[pieces.length - 1].slice(-1)[0] : null);
       const revFirst = rev.length ? getSegmentCoords(rev[0], t.transit?.endStop, bInfo)[0] : null;
-      const midSt = getMiddle(t, state.base, state.day, fwd, rev);
+      const midSt = getMiddle(t, state.base, effDay || state.day, fwd, rev);
       if (midSt && midSt.segs.length) {
         midSt.segs.forEach(s => addPts(getSegmentCoords(s), hasRealPoly(s)));
       } else {
@@ -5531,7 +5548,7 @@ function drawSingle(t) {
   if (!t) return;
   const bInfo = getBaseInfo(state.base);
   const bounds = L.latLngBounds([[bInfo.lat, bInfo.lon]]);
-  const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
+  const {fwd, rev, effDay} = getSelectedWindow(t, state.base, state.day);
   const h = t.hike || {};
 
   if (h.hasGpx && h.distKm) {
@@ -5581,7 +5598,7 @@ function drawSingle(t) {
   });
 
   // Timetabled middle stage of ÖPNV round trips (e.g. Koblenz → Limburg)
-  const midSt = getMiddle(t, state.base, state.day, fwd, rev);
+  const midSt = getMiddle(t, state.base, effDay || state.day, fwd, rev);
   if (midSt && midSt.segs.length && (state.mapLegFilter || "all") === "all") {
     midSt.segs.forEach(s => {
       const pts = getSegmentCoords(s);
@@ -5866,11 +5883,19 @@ $("#miniBtn").addEventListener("click", () => {
   document.body.classList.remove("map-full-open");
   setTimeout(() => map.invalidateSize(), 150);
 });
+let gpsMarker = null;
 $("#gpsBtn").addEventListener("click", () => {
-  if (!navigator.geolocation) return;
+  if (!navigator.geolocation) { toast(T().gpsUnavailable); return; }
   navigator.geolocation.getCurrentPosition(pos => {
-    map.setView([pos.coords.latitude, pos.coords.longitude], 13);
-  }, () => {}, {timeout: 5000});
+    const ll = [pos.coords.latitude, pos.coords.longitude];
+    map.setView(ll, 13);
+    // show where you are (removed with the next fix)
+    if (gpsMarker) map.removeLayer(gpsMarker);
+    gpsMarker = L.layerGroup([
+      L.circle(ll, {radius: Math.min(pos.coords.accuracy || 0, 2000), color: "#2563eb", weight: 1, fillOpacity: 0.12, interactive: false}),
+      L.circleMarker(ll, {radius: 7, color: "#fff", weight: 2, fillColor: "#2563eb", fillOpacity: 1, interactive: false})
+    ]).addTo(map);
+  }, () => toast(T().gpsUnavailable), {timeout: 8000});
 });
 
 let mapMoveTimer = null;
@@ -6541,10 +6566,14 @@ function formatCountdown(totalSeconds) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+// below one hour in minutes ("42", unit "Min."), in the last minute "< 1" – never "0:00 h"
 function formatCountdownShort(totalSeconds) {
   const min = Math.max(0, Math.floor(totalSeconds / 60));
+  if (min < 1) return "< 1";
+  if (min < 60) return String(min);
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 }
+const countdownUnit = totalSeconds => totalSeconds >= 3600 ? "h" : (state.lang === "en" ? "min" : "Min.");
 
 function computeTripProgress(t, selWin) {
   const tDict = T();
@@ -6630,6 +6659,7 @@ function computeTripProgress(t, selWin) {
     phaseLbl,
     countdown: formatCountdown(remainSec),
     countdownShort: formatCountdownShort(remainSec),
+    countdownUnit: countdownUnit(remainSec),
     pct: Math.max(0, Math.min(100, pct)),
     sitePct: phase === "before" || phase === "out" ? 0 : phase === "site" ? Math.round(((nowMin - fwdArrMin) / Math.max(1, stayMin)) * 100) : 100,
     phase,
@@ -6652,6 +6682,8 @@ function updateTripCountdown() {
   const nxEl = $("#tripNextStep");
   if (phEl) phEl.textContent = prog.phaseLbl;
   if (cdEl) cdEl.textContent = prog.countdownShort;
+  const cuEl = $("#tripCountdownUnit");
+  if (cuEl) cuEl.textContent = prog.countdownUnit;
   if (barEl) barEl.style.width = `${prog.sitePct}%`;
   if (nxEl) nxEl.textContent = `${T().tripNextStep}: ${prog.nextText}`;
   if (prog.phase !== resolved.phase0) renderTripView();
@@ -6891,7 +6923,7 @@ function renderTripView() {
 
     <div class="trip-now">
       <div class="trip-phase-lbl" id="tripPhaseLbl">${esc(prog.phaseLbl)}</div>
-      <div class="trip-big"><span class="trip-countdown-val" id="tripCountdownVal">${esc(prog.countdownShort)}</span><span class="trip-big-unit">h</span></div>
+      <div class="trip-big"><span class="trip-countdown-val" id="tripCountdownVal">${esc(prog.countdownShort)}</span><span class="trip-big-unit" id="tripCountdownUnit">${esc(prog.countdownUnit)}</span></div>
       ${stepsHtml}
       <div class="trip-next-step" id="tripNextStep" hidden>${esc(tDict.tripNextStep)}: ${esc(prog.nextText)}</div>
     </div>
@@ -6915,7 +6947,7 @@ function renderTripView() {
       <button type="button" class="act primary" id="tripOpenAppSheetBtn">${esc(tDict.tripAppBtn)}</button>
     </div>
     <button type="button" class="link-btn" id="tripStopBtn">${esc(tDict.tripEndBtn)}</button>
-  </div>`;
+  </div>${sharedTripsListHTML()}`;
   startTripTicker();
 }
 
@@ -6968,7 +7000,7 @@ $("#savedView")?.addEventListener("click", e => {
     if (area) area.value = json;
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       try {
-        navigator.clipboard.writeText(json).then(() => toast(T().savedCopied), () => {});
+        navigator.clipboard.writeText(json).then(() => toast(T().savedCopied), () => toast(T().copyFailed));
       } catch (err) {}
     } else {
       toast(T().savedCopied);
@@ -7036,7 +7068,9 @@ $("#tripView")?.addEventListener("click", e => {
     return;
   }
   if (e.target.closest("#tripOpenDetailBtn")) {
-    openTour(t.id);
+    // same base and day: the tour page shows the departure and return chosen for the trip
+    const same = trip.base === state.base && trip.day === state.day;
+    openTour(t.id, same ? {win: {winIdx: selWin.winIdx, revIdx: selWin.revIdx}} : undefined);
     return;
   }
   if (e.target.closest("#tripOpenAppSheetBtn")) {
@@ -7161,7 +7195,7 @@ function renderList() {
   const vis = TOURS.filter(matchesFilter);
   renderDiscoverHighlights(vis);
   if (!vis.length) {
-    $("#list").innerHTML = `<div class="box">${state.lang === "en" ? "No tours match your filter." : "Keine Touren für diesen Filter gefunden."}</div>`;
+    $("#list").innerHTML = `<div class="box">${state.lang === "en" ? "No tours match your filter." : "Keine Touren für diesen Filter gefunden."}${state.q ? "" : ` <button type="button" class="act" id="emptyResetBtn">${esc(T().filterReset)}</button>`}</div>`;
     return;
   }
   const tDict = T();
@@ -7197,6 +7231,12 @@ function renderList() {
 }
 
 $("#list").addEventListener("click", e => {
+  if (e.target.closest("#emptyResetBtn")) {
+    // everything "Alle" resets, plus the stored "hide tours done"
+    if (state.hideDone) { state.hideDone = false; store.set("hideDone", false); const c = $("#hideDoneChk"); if (c) c.checked = false; }
+    document.querySelector('#pills .pill[data-f="all"]')?.click();
+    return;
+  }
   const favBtn = e.target.closest(".fav-btn[data-fav-id]");
   if (favBtn) {
     e.stopPropagation();
@@ -7545,7 +7585,7 @@ function creditHTML(t) {
   return `<div class="credit">📷 ${esc(artist)} · <a href="${esc(page)}" target="_blank" rel="noopener">Wikimedia Commons</a> · <a href="${esc(licUrl)}" target="_blank" rel="noopener">${esc(lic)}</a></div>`;
 }
 
-function renderSegmentStep(s, idx, allSegs, globalOffset) {
+function renderSegmentStep(s, idx, allSegs, globalOffset, dayKey) {
   const tDict = T();
   const mode = String(s.mode || (s.kind === "walk" ? "walk" : "re")).toLowerCase();
   const bgCol = MODE_COLORS[mode] || "#0F4C5C";
@@ -7588,7 +7628,7 @@ function renderSegmentStep(s, idx, allSegs, globalOffset) {
   const stepFrom = s.from || getBaseInfo(state.base);
   const stepTo = s.to || {name: toName};
   const isRide = s.kind !== "walk" && s.kind !== "hike";
-  const stepDbUrl = isRide ? buildDbUrl(stepFrom, stepTo, state.day, dep) : "";
+  const stepDbUrl = isRide ? buildDbUrl(stepFrom, stepTo, dayKey || state.day, dep) : "";   // dayKey: day whose times are shown
   const stepGmUrl = buildGmapsUrl(stepFrom, s.to || {lat: 49.35, lon: 8.15}, isRide ? "transit" : "walking");
 
   return `<div class="st" id="tl-step-${stepId}" data-step="${stepId}" data-i="${stepId}" style="--mc:${bgCol}">
@@ -8183,6 +8223,16 @@ document.body.classList.toggle("dt-pinned", state.mapPinned);
 
 if (MOBILE_MQ.addEventListener) MOBILE_MQ.addEventListener("change", () => { if (state.sel) placeDetailParts(); });
 
+// age of the offline timetable (own tours are loaded live and have none)
+function dataStandHTML(t) {
+  if (t.source === "user") return "";
+  const m = String(DATA.generated || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return "";
+  const days = Math.floor((Date.now() - new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00`).getTime()) / 86400000);
+  const tDict = T();
+  return `<p class="data-stand${days > 60 ? " old" : ""}">${esc(tDict.dataStand(`${m[3]}.${m[2]}.${m[1]}`, days > 60))}</p>`;
+}
+
 function renderDetailInner(t) {
   if (!t) return;
   const tDict = T();
@@ -8343,8 +8393,8 @@ function renderDetailInner(t) {
   const lsrDep = lsr?.dep || revDep;
   const lsrArr = lsr?.arr || arr;
 
-  const fwdStepsHtml = fwd.map((s, i) => renderSegmentStep(s, i, fwd, 0)).join("");
-  const revStepsHtml = rev.map((s, i) => renderSegmentStep(s, i, rev, fwd.length)).join("");
+  const fwdStepsHtml = fwd.map((s, i) => renderSegmentStep(s, i, fwd, 0, effDay)).join("");
+  const revStepsHtml = rev.map((s, i) => renderSegmentStep(s, i, rev, fwd.length, effDay)).join("");
 
   const sunTxt = tourText("sun", t);
   const tipsTxt = tourText("tips", t);
@@ -8485,6 +8535,7 @@ function renderDetailInner(t) {
         <h4>${esc(tDict.changeTimes)}</h4>
         <div class="detail-bar-slot" id="detailBarSlot"></div>
         <h4 class="sub-h">${esc(tDict.windowsTitle)} · ${esc(tDict.dayLong[effDay])}</h4>
+        ${dataStandHTML(t)}
         ${tpHtml}
         ${winsHtml}
         <h4 style="margin-top:10px">⏱ ${esc(tDict.stayChooserTitle)}</h4>
@@ -9159,6 +9210,10 @@ function deleteUserTour(id) {
   TOURS.splice(i, 1);
   delete BY_ID[id];
   saveUserTours();
+  // no leftovers of the deleted tour (marks, favourites, a running trip)
+  if (Object.prototype.hasOwnProperty.call(state.done, id) || state.doneLog[id]) { delete state.done[id]; delete state.doneLog[id]; saveDone(); }
+  if (state.favs.includes(id)) { state.favs = state.favs.filter(x => x !== id); saveFavs(); }
+  if (state.activeTrip && state.activeTrip.tourId === id) stopTrip();
   if (state.sel === id) closeTour();
   renderList();
 }
@@ -9490,7 +9545,7 @@ function renderJournalView() {
   </div>`;
 }
 $("#journalView")?.addEventListener("click", e => {
-  if (e.target.closest("#jrTlBtn")) { setTab("gemerkt"); openTlReview(); return; }
+  if (e.target.closest("#jrTlBtn")) { setTab("gemerkt"); openTlReview("tagebuch"); return; }
   if (e.target.closest("#jrMapBtn")) {
     const yr = state.jrYear === null ? "all" : state.jrYear;
     setTab("karte");
@@ -9785,7 +9840,9 @@ function tlDecide(it, act) {
   renderList();
   renderSavedView();
 }
-function openTlReview() {
+// from: the tab the review was opened from ("‹ back" returns there, e.g. to the diary)
+function openTlReview(from) {
+  state.tlFrom = from === "tagebuch" ? "tagebuch" : null;
   state.tlOpen = true;
   state.tlFilter = tlCounts().pending ? "pending" : "done";
   renderSavedView();
@@ -9793,6 +9850,8 @@ function openTlReview() {
 }
 function closeTlReview() {
   state.tlOpen = false;
+  const from = state.tlFrom; state.tlFrom = null;
+  if (from) { setTab(from); return; }
   renderSavedView();
   window.scrollTo({top: 0, behavior: "instant"});
 }
@@ -10043,6 +10102,14 @@ function phOpenBox(id) {
     document.body.appendChild(el);
     el.addEventListener("click", e => {
       const b = e.target.closest("[data-phx]");
+      if (b && b.dataset.phx === "tour") {
+        e.stopPropagation();
+        const id = b.dataset.tour;
+        phCloseBox();
+        // after the viewer's own history entry is gone, otherwise "back" would take the tour away again
+        setTimeout(() => { if (BY_ID[id]) openTour(id); }, 350);
+        return;
+      }
       if (b) { e.stopPropagation(); b.dataset.phx === "close" ? phCloseBox() : phStep(b.dataset.phx === "next" ? 1 : -1); return; }
       if (e.target === el) phCloseBox();
     });
@@ -10078,7 +10145,15 @@ function phShow() {
   const t = ownVal(BY_ID, r.tour);
   b.el.setAttribute("aria-label", tDict.phDialog);
   b.el.querySelector(".ph-img").src = phUrl(r, "m");
-  b.el.querySelector(".ph-cap").textContent = [t ? tourTitle(t) : "", tlFmtDate(r.d, true) + (r.t ? ` · ${r.t}` : ""), `${b.i + 1}/${b.list.length}`].filter(Boolean).join(" · ");
+  const cap = b.el.querySelector(".ph-cap");
+  cap.textContent = [t ? tourTitle(t) : "", tlFmtDate(r.d, true) + (r.t ? ` · ${r.t}` : ""), `${b.i + 1}/${b.list.length}`].filter(Boolean).join(" · ");
+  // from the diary or its map: a way to the tour the photo belongs to
+  if (t && state.sel !== t.id) {
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "ph-tour"; go.dataset.phx = "tour"; go.dataset.tour = t.id;
+    go.textContent = T().phToTour;
+    cap.appendChild(go);
+  }
   const x = b.el.querySelector(".ph-x"); x.textContent = "×"; x.setAttribute("aria-label", tDict.phCloseLbl);
   const p = b.el.querySelector(".prev"), n = b.el.querySelector(".next");
   p.setAttribute("aria-label", tDict.phPrev); n.setAttribute("aria-label", tDict.phNext);
@@ -10258,7 +10333,7 @@ function renderTlReview() {
   saved.innerHTML = `<div class="saved-shell tl-shell">
     <div class="tab-head">
       <div class="tab-head-text">
-        <button type="button" class="tl-back" id="tlBackBtn">‹ ${esc(tDict.navGemerkt)}</button>
+        <button type="button" class="tl-back" id="tlBackBtn">‹ ${esc(state.tlFrom === "tagebuch" ? tDict.navTagebuch : tDict.navGemerkt)}</button>
         <h1 class="tab-title">${esc(tDict.tlTitle)}</h1>
         ${rg.length === 2 ? `<span class="tab-kicker">${esc(tDict.tlRange(tlFmtDate(rg[0]), tlFmtDate(rg[1])))}</span>` : ""}
       </div>
@@ -10299,8 +10374,8 @@ function tlDrawMap(card, it) {
     const lines = [];
     const hp = hikePolyPts(t);
     if (hp.length >= 2) lines.push(hp);
-    const {fwd, rev} = getSelectedWindow(t, state.base, state.day);
-    const mid = getMiddle(t, state.base, state.day, fwd, rev);
+    const {fwd, rev, effDay} = getSelectedWindow(t, state.base, state.day);
+    const mid = getMiddle(t, state.base, effDay || state.day, fwd, rev);
     [...fwd, ...(mid && mid.segs ? mid.segs : []), ...rev].forEach(s => { const c = getSegmentCoords(s); if (c.length >= 2) lines.push(c); });
     lines.forEach(c => L.polyline(c, {color: "#0F4C5C", weight: 5, opacity: 0.7, interactive: false}).addTo(tlMapLayers));
   }
@@ -10477,8 +10552,9 @@ function openTour(id, opts) {
   state.mapLegFilter = "all";
   document.querySelectorAll(".leg-toggle button[data-leg]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.leg === "all")));
   state.sel = id;
-  state.winIdx = null;
-  state.revIdx = null;
+  // opts.win: keep a departure/return chosen elsewhere (e.g. in "Unterwegs")
+  state.winIdx = opts && opts.win && opts.win.winIdx != null ? opts.win.winIdx : null;
+  state.revIdx = opts && opts.win && opts.win.revIdx != null ? opts.win.revIdx : null;
   document.body.classList.add("detail-open");
   renderHeader();
   renderTabViews();
@@ -10699,7 +10775,7 @@ $("#pills").addEventListener("click", e => {
       state.filtersOpen = true;
     }
   } else if (f === "my_tours" || f === "curated" || f === "own") {
-    state.sourceFilter = f;
+    state.sourceFilter = state.sourceFilter === f ? null : f;   // second tap deselects (like the region pills)
   } else if (["pfaelzerwald", "schwarzwald", "odenwald"].includes(f)) {
     state.regionFilter = state.regionFilter === f ? null : f;
   } else if (f === "loop") {
@@ -10918,7 +10994,7 @@ async function runNominatimSearch() {
   }
   try {
     const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=5`);
-    if (!r.ok) { box.innerHTML = ""; return; }
+    if (!r.ok) { box.innerHTML = `<div style="font-size:12px;color:var(--muted)">${esc(T().geoSearchFailed)}</div>`; return; }
     const items = await r.json();
     if (!Array.isArray(items) || !items.length) {
       box.innerHTML = `<div style="font-size:12px;color:var(--muted)">${state.lang === "en" ? "No results found" : "Keine Treffer"}</div>`;
@@ -10929,7 +11005,7 @@ async function runNominatimSearch() {
       return `<button type="button" class="geo-item" data-name="${esc(nm)}" data-lat="${Number(it.lat)}" data-lon="${Number(it.lon)}">${esc(nm)}</button>`;
     }).join("");
   } catch (err) {
-    box.innerHTML = "";
+    box.innerHTML = `<div style="font-size:12px;color:var(--muted)">${esc(T().geoSearchFailed)}</div>`;
   }
 }
 
@@ -10964,7 +11040,7 @@ $("#homeGpsBtn").addEventListener("click", () => {
     renderHeader();
     if (state.tab === "tagebuch" && !state.sel) renderJournalView();
     closeHomeModal();
-  }, () => {}, {timeout: 5000});
+  }, () => toast(T().gpsUnavailable), {timeout: 8000});
 });
 
 $("#saveHomeBtn").addEventListener("click", () => {
@@ -11026,7 +11102,6 @@ if (window.matchMedia) {
 if (NATIVE && typeof NATIVE.contentReady === "function") {
   requestAnimationFrame(() => { try { NATIVE.contentReady(performance.now()); } catch (e) {} });
 }
-if (!NATIVE && state.activeTrip && state.activeTrip.reminder) armInPageReminder(state.activeTrip.reminder);
 
 if (/[?&]share=1\b/.test(location.search) && "caches" in window) {
   history.replaceState(null, "", location.pathname);

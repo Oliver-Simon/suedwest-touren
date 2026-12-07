@@ -74,14 +74,21 @@ self.addEventListener("activate", e => {
       .filter(k => k.startsWith(PREFIX) && k !== VERSION && k !== TILE_CACHE && k !== SHARE_CACHE && k !== IMG_CACHE)
       .map(k => caches.delete(k))))
     .then(() => pruneImages().catch(() => {}))
+    .then(() => caches.open(TILE_CACHE).then(trimTiles).catch(() => {}))
     .then(() => self.clients.claim()));
 });
 
 let tilePuts = 0;
+let trimming = false;
 async function trimTiles(cache) {
-  const keys = await cache.keys();
-  for (let i = 0; i < keys.length - MAX_TILES; i++) {
-    await cache.delete(keys[i]);
+  if (trimming) return;
+  trimming = true;
+  try {
+    const keys = await cache.keys();
+    const extra = keys.slice(0, Math.max(0, keys.length - MAX_TILES));
+    await Promise.all(extra.map(k => cache.delete(k)));
+  } finally {
+    trimming = false;
   }
 }
 
@@ -93,7 +100,7 @@ async function tileResponse(req) {
     const res = await fetch(req);
     if (res.ok && res.type !== "opaque") {
       await cache.put(req, res.clone());
-      if (++tilePuts % 50 === 0) trimTiles(cache);
+      if (++tilePuts % 50 === 0 || Math.random() < 0.02) trimTiles(cache);
     }
     return res;
   } catch (err) {

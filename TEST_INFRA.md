@@ -47,7 +47,7 @@ This document defines the requirement-driven, **opaque-box** End-to-End (E2E) te
     ├── test_tier1_coverage.py      # 125 Feature Coverage tests (T1-001 .. T1-125)
     ├── test_tier2_boundaries.py    # 125 Boundary & Corner-Case tests (T2-001 .. T2-125)
     ├── test_tier3_pairwise.py      #  26 Cross-Feature Pairwise tests (T3-001 .. T3-026)
-    ├── test_tier4_scenarios.py     #  19 Real-World E2E Scenario tests (T4-001 .. T4-019, T4-014..017: Jahresrückblick, T4-018: eigene Fotos, T4-019: Karte ohne gerade Linien / echte Wege)
+    ├── test_tier4_scenarios.py     #  20 Real-World E2E Scenario tests (T4-001 .. T4-020, T4-014..017: Jahresrückblick, T4-018: eigene Fotos, T4-019: Karte ohne gerade Linien / echte Wege, T4-020: UX-Bewertung 07.12.)
     └── run_e2e.py                  # Unified progressive CLI (--tier, --target, --list, --self-check, --json-report, --fail-fast)
 ```
 
@@ -60,8 +60,8 @@ This document defines the requirement-driven, **opaque-box** End-to-End (E2E) te
 | **Tier 1** | Feature Coverage | `>= 5 * N = 125` | **125** (`T1-001..T1-125`) | 5 positive/contract tests per feature `F01..F25` |
 | **Tier 2** | Boundary & Corner Cases | `>= 5 * N = 125` | **125** (`T2-001..T2-125`) | 5 edge/boundary/negative/encoding tests per feature `F01..F25` |
 | **Tier 3** | Cross-Feature Pairwise | `>= N = 25` | **26** (`T3-001..T3-026`) | Pairwise interactions across switcher, modal, timeline, map, filters, i18n, dark mode, offline, exports |
-| **Tier 4** | Real-World Scenarios | `>= max(5, N // 2) = 12` | **19** (`T4-001..T4-019`) | Full multi-step user journeys from startup through GPX/deep-links/offline/live GitHub Pages |
-| **Total** | | `>= 288` | **295** | **100% of R1–R5 features `F01..F25` covered** |
+| **Tier 4** | Real-World Scenarios | `>= max(5, N // 2) = 12` | **20** (`T4-001..T4-020`) | Full multi-step user journeys from startup through GPX/deep-links/offline/live GitHub Pages |
+| **Total** | | `>= 288` | **296** | **100% of R1–R5 features `F01..F25` covered** |
 
 ### Feature Matrix (`F01..F25`)
 - **R1 Data**: `F01` Commute & Utility Exclusion; `F02` Shortcut Pairing, 360° Loops & Station ID Recovery; `F03` GPX Deduplication, Validity & Metrics; `F04` GPX ↔ Shortcut & ≤800 m Stop Linking + 19 Waypoints.
@@ -88,10 +88,10 @@ To avoid brittle coupling to internal CSS classes or variable names while remain
 ## 6. Execution Commands
 
 ```bash
-# List all 295 tests and verify tier counts
+# List all 296 tests and verify tier counts
 python3 tests/run_e2e.py --list
 
-# Self-check (syntax, opaque-box hygiene, 295 count, synthetic temp-dir smoke run)
+# Self-check (syntax, opaque-box hygiene, 296 count, synthetic temp-dir smoke run)
 python3 tests/run_e2e.py --self-check
 
 # Progressive tier execution against local build

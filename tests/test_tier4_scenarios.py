@@ -853,3 +853,136 @@ class TestTier4Photos(unittest.TestCase):
             self.assertGreaterEqual(sum(1 for p in paths if not p["dash"] and "L" in p["d"] and p["stroke"] == gaps[0]["stroke"]), 1,
                                     "the train stretches before/after the gap are missing")
             h.assert_zero_errors("T4-019")
+
+
+class TestTier4UxReview(unittest.TestCase):
+    def test_t4_020_ux_review_fallback_day_undo_quota_touch_search_filters_direct_open_own_tour_offline(self) -> None:
+        """UX review 07.12.2026: a day without connection names the day whose times/links are shown, removing
+        "done" can be undone, a full storage is reported, small controls have a 44 px tap area, the search applies
+        after typing, source pills toggle and the empty list offers a reset, "open directly" keeps a way to the
+        app sheet, dark mode dims the map, a GPX imported offline is kept with a retry button."""
+        cfg, loader = _cfg_loader()
+        data = loader.data_json()
+        cand = None
+        for t in data.get("tours", []):
+            p = ContractLoader.plans_for(t).get("jugenheim") or {}
+            if ContractLoader.is_plan_routable(p.get("wd")) and not ContractLoader.is_plan_routable(p.get("so")) and t.get("source") != "user":
+                cand = t
+                break
+        self.assertIsNotNone(cand, "no tour that runs Mon–Fri but not on Sunday")
+        title = ContractLoader.tour_title(cand)
+        gpx = ('<?xml version="1.0"?><gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>UX-Testrunde</name><trkseg>'
+               + "".join(f'<trkpt lat="{49.70 + i * 0.001:.4f}" lon="{8.70 + i * 0.0012:.4f}"><ele>{200 + i}</ele></trkpt>' for i in range(40))
+               + "</trkseg></trk></gpx>")
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            pg = h.page
+            pg.route("https://api.transitous.org/**", lambda r: r.fulfill(status=503, body=""))   # own tours: no live data
+            ui.open_url(srv.base_url)
+            pg.evaluate("() => { localStorage.clear(); localStorage.setItem('sw:base', JSON.stringify('jugenheim')); }")
+            pg.reload(wait_until="domcontentloaded")
+            ui.wait_for_cards()
+
+            # tap area: 3 px above a 36-px pill still hits the pill
+            hit = pg.evaluate("""() => { const el = document.querySelector('#pills .pill'); const b = el.getBoundingClientRect();
+                const a = document.elementFromPoint(b.left + b.width / 2, b.top - 3); return {h: b.height, hit: a === el || el.contains(a)}; }""")
+            self.assertTrue(hit["hit"], f"pill tap area not enlarged: {hit}")
+
+            # search applies after typing; source pill toggles; empty list offers a reset
+            n_all = ui.card_count()
+            pg.fill("#q", title[:12])
+            pg.wait_for_timeout(600)
+            self.assertLess(ui.card_count(), n_all, "search did not filter")
+            pg.fill("#q", "")
+            pg.wait_for_timeout(300)
+            src = pg.locator('#pills .pill[data-f="curated"]')
+            src.click()
+            pg.wait_for_timeout(300)
+            self.assertEqual(src.get_attribute("aria-pressed"), "true")
+            src.click()
+            pg.wait_for_timeout(300)
+            self.assertEqual(src.get_attribute("aria-pressed"), "false", "source pill does not toggle off")
+            # a stored filter that leaves nothing (max. 1 min travel): the empty list offers a reset
+            pg.evaluate("() => localStorage.setItem('sw:maxRide', '1')")
+            pg.reload(wait_until="domcontentloaded")
+            pg.wait_for_timeout(1500)
+            reset = pg.locator("#emptyResetBtn")
+            self.assertTrue(reset.is_visible(), "empty list without reset button")
+            reset.click()
+            pg.wait_for_timeout(600)
+            self.assertEqual(ui.card_count(), n_all, "reset did not bring all tours back")
+
+            # Sunday without connection: the notice names the day used, links search on a weekday
+            ui.select_day("so")
+            pg.fill("#q", title)
+            pg.wait_for_timeout(600)
+            ui.open_card_index(0)
+            ui.wait_for_detail()
+            txt = ui.detail_text()
+            self.assertIn("keine passende Verbindung", txt)
+            self.assertIn("Werktag (Mo–Fr)", txt)
+            dates = set(re.findall(r"hd=(\d{4}-\d{2}-\d{2})", " ".join(pg.eval_on_selector_all('a[href*="bahn.de"]', "els => els.map(e => e.href)"))))
+            self.assertTrue(dates, "no DB links")
+            import datetime as _dt
+            self.assertTrue(all(_dt.date.fromisoformat(d).weekday() < 5 for d in dates), f"DB links search on a weekend day: {dates}")
+            self.assertRegex(txt, r"Fahrplanstand \d{2}\.\d{2}\.\d{4}")
+
+            # done → remove → undo restores date and log
+            done = pg.locator("#detailDoneBtn").first
+            done.click()
+            pg.wait_for_timeout(300)
+            self.assertEqual(done.get_attribute("aria-pressed"), "true")
+            before = pg.evaluate("() => [localStorage.getItem('sw:done'), localStorage.getItem('sw:doneLog')]")
+            done.click()
+            pg.wait_for_timeout(300)
+            self.assertEqual(done.get_attribute("aria-pressed"), "false")
+            pg.locator("#toast button").click()
+            pg.wait_for_timeout(300)
+            self.assertEqual(done.get_attribute("aria-pressed"), "true", "undo did not restore the mark")
+            self.assertEqual(pg.evaluate("() => [localStorage.getItem('sw:done'), localStorage.getItem('sw:doneLog')]"), before)
+
+            # storage full: reported instead of swallowed
+            pg.evaluate("""() => { const o = Storage.prototype.setItem; window.__origSet = o;
+                Storage.prototype.setItem = function (k, v) { if (k === 'sw:done') throw new DOMException('full', 'QuotaExceededError'); return o.call(this, k, v); }; }""")
+            done.click()
+            pg.wait_for_timeout(400)
+            self.assertIn("Speicher voll", pg.inner_text("#toast"))
+            pg.evaluate("() => { Storage.prototype.setItem = window.__origSet; }")
+
+            # "open directly": a visible ⋯ leads to the app sheet
+            pg.evaluate("() => localStorage.setItem('sw:directOpen', 'true')")
+            pg.reload(wait_until="domcontentloaded")
+            pg.wait_for_timeout(1500)
+            if not pg.locator("#q").is_visible():   # the reload reopened the tour page
+                ui.go_back()
+                pg.wait_for_timeout(500)
+            ui.wait_for_cards()
+            pg.fill("#q", title)
+            pg.wait_for_timeout(600)
+            ui.open_card_index(0)
+            ui.wait_for_detail()
+            more = pg.locator("#appSheetMoreBtn")
+            self.assertTrue(more.is_visible(), "no ⋯ next to Verbindung with direct opening")
+            more.click()
+            pg.wait_for_timeout(500)
+            self.assertTrue(pg.locator("#appSheet").is_visible(), "⋯ does not open the app sheet")
+            pg.keyboard.press("Escape")
+
+            # dark mode dims the base map
+            pg.evaluate("() => localStorage.setItem('sw:theme', JSON.stringify('dark'))")
+            pg.reload(wait_until="domcontentloaded")
+            pg.wait_for_timeout(1500)
+            flt = pg.evaluate("() => getComputedStyle(document.querySelector('.leaflet-tile-pane')).filter")
+            self.assertIn("brightness", flt, "dark mode leaves the map at full brightness")
+
+            h.assert_zero_errors("T4-020 before the offline import")
+            # GPX shared while offline: kept, with provisional start/end and a retry button
+            pg.evaluate("g => window.swHandleShared({kind: 'file', name: 'ux.gpx', text: g})", gpx)
+            pg.wait_for_timeout(2500)
+            ui.wait_for_detail()
+            self.assertIn("gespeichert", pg.inner_text("#toast"))
+            self.assertIn("Start der GPX-Strecke", ui.detail_text())
+            self.assertTrue(pg.locator("#livePlanRetryBtn").first.is_visible(), "no retry button after a failed live plan")
+            # only the deliberately blocked live requests may fail
+            self.assertEqual(h.page_errors, [])
+            self.assertEqual([e for e in h.console_errors if "api.transitous.org" not in e], [])
