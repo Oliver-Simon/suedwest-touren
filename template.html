@@ -2111,7 +2111,7 @@ html.dark .cap-row.is-preferred .cap-yes { color: var(--ok); }
 .tlr-date { border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: var(--radius-pill); padding: 5px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .tlr-date { cursor: default; font-weight: 700; }
 .tlr-mapbox { margin-top: 8px; }
-.tlr-map { height: 230px; border-radius: var(--radius-sm); overflow: hidden; background: #e3ebf2; }
+.tlr-map { height: 230px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-3); }
 .tlr-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2); margin-top: 6px; }
 .tlr-legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 .tlr-legend i.dash { background: repeating-linear-gradient(90deg, #D6336C 0 6px, transparent 6px 10px); }
@@ -2452,6 +2452,9 @@ body[data-tab="entdecken"]:not(.detail-open) .map-wrap.full { margin: 0; border-
 .rec-hero-img { width: 100%; height: 100%; border-radius: 0; }
 .rh-badge { position: absolute; top: 12px; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 700; }
 .rh-reg { left: 12px; background: rgba(255,255,255,.94); color: var(--primary); }
+:root[data-theme="dark"] .rh-reg { background: rgba(13,21,19,.86); }
+/* dark mode: dim the base map a little (the class was set, but had no rule); satellite stays as it is */
+.dark-tiles:not(.sat-layer) .leaflet-tile-pane { filter: brightness(.8) contrast(1.06); }
 .rh-dt { right: 12px; background: var(--amber); color: var(--amber-ink); }
 .rec-hero-media .fav-btn.fav-overlay { top: auto; bottom: 10px; right: 10px; width: 40px; height: 40px; }
 .rec-hero-body { padding: 14px 16px 16px; gap: 12px; }
@@ -2672,9 +2675,9 @@ body[data-tab="karte"]:not(.detail-open) #gpsBtn { width: 48px; height: 48px; bo
 
 /* "Gemacht" */
 .hero-fab.hero-fab-done { right: 66px; }
-#detailDoneBtn[aria-pressed="true"] { background: var(--ok); color: #fff; }
+#detailDoneBtn[aria-pressed="true"] { background: var(--ok); color: var(--ok-ink); }
 #detailDoneBtn .ico { stroke-width: 2.6; }
-.chip.done-chip { background: var(--ok); color: #fff; font-weight: 700; border-color: transparent; }
+.chip.done-chip { background: var(--ok); color: var(--ok-ink); font-weight: 700; border-color: transparent; }
 .saved-sub { font-family: var(--font-display); font-size: 18px; margin: 22px 0 10px; display: flex; align-items: center; gap: 8px; }
 .fp-check { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; min-height: 40px; }
 .fp-check input { width: 20px; height: 20px; accent-color: var(--accent); }
@@ -3061,9 +3064,20 @@ const store = {
   set(k, v) {
     try {
       localStorage.setItem("sw:" + k, JSON.stringify(v));
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      // storage full: the change is lost after a restart, so say so instead of failing silently
+      if (e && (e.name === "QuotaExceededError" || e.name === "NS_ERROR_DOM_QUOTA_REACHED" || e.code === 22 || e.code === 1014)) storeFullWarn();
+      return false;
+    }
   }
 };
+function storeFullWarn() {
+  const now = Date.now();
+  if (storeFullWarn.last && now - storeFullWarn.last < 20000) return;
+  storeFullWarn.last = now;
+  setTimeout(() => { try { toast(T().storeFull, {ms: 9000}); } catch (e) {} }, 0);
+}
 
 const BASE_DEFAULTS = {
   jugenheim: {
@@ -3212,6 +3226,7 @@ const I18N = {
     shortStayWarn: m => `⚠️ Gewählter Aufenthalt ist kürzer als die geschätzte Wanderzeit (${m}).`,
     retTooShort: m => `Zu knapp: kürzer als die geschätzte Wanderzeit (${m})`,
     unroutableNotice: r => `Hinweis: An diesem Wochentag eingeschränkt (${r || "Saison-/Taktlücke"}).`,
+    unroutableDayNotice: (day, eff, date, r) => `${day}: keine passende Verbindung. ${String(r || "Saison-/Taktlücke").replace(/\.?$/, ".")} Zeiten und Fahrplan-Links unten gelten für ${eff}, ${date}.`,
     homeModalTitle: "🏠 Heimatort & Startpunkt",
     homePresetLabel: "Schnellauswahl (Presets):",
     homeSearchLabel: "Adresse oder Bahnhof suchen:",
@@ -3350,6 +3365,8 @@ const I18N = {
     doneRemove: "Markierung „gemacht“ entfernen",
     doneAdded: "Als gemacht markiert ✓",
     doneRemoved: "Markierung entfernt",
+    doneRestored: "Markierung und Besuchsdaten wiederhergestellt",
+    storeFull: "⚠️ App-Speicher voll – die letzte Änderung wurde NICHT gespeichert. In der Zeitachsen-Prüfung (Gemerkt) „Zeitachsen-Daten vom Gerät löschen“ – deine Entscheidungen bleiben – und erneut versuchen.",
     doneChip: "Gemacht",
     doneOn: d => `Gemacht am ${d}`,
     doneTitle: "Gemacht",
@@ -3628,6 +3645,7 @@ const I18N = {
     shortStayWarn: m => `⚠️ Selected stay is shorter than the estimated hike time (${m}).`,
     retTooShort: m => `Too tight: shorter than the estimated hike time (${m})`,
     unroutableNotice: r => `Note: Limited service on this day (${r || "seasonal/schedule gap"}).`,
+    unroutableDayNotice: (day, eff, date, r) => `${day}: no suitable connection. ${String(r || "Seasonal/schedule gap").replace(/\.?$/, ".")} Times and timetable links below are for ${eff}, ${date}.`,
     homeModalTitle: "🏠 Home Location & Starting Point",
     homePresetLabel: "Quick Presets:",
     homeSearchLabel: "Search Address or Station:",
@@ -3766,6 +3784,8 @@ const I18N = {
     doneRemove: "Remove “done” mark",
     doneAdded: "Marked as done ✓",
     doneRemoved: "Mark removed",
+    doneRestored: "Mark and visit dates restored",
+    storeFull: "⚠️ App storage full – the last change was NOT saved. In the Timeline review (Saved) use “Delete Timeline data from this device” – your decisions stay – and try again.",
     doneChip: "Done",
     doneOn: d => `Done on ${d}`,
     doneTitle: "Done",
@@ -4406,15 +4426,16 @@ function isPlanRoutable(p) {
 
 function getEffectivePlan(t, baseKey, dayKey) {
   const p = getPlan(t, baseKey, dayKey);
-  if (isPlanRoutable(p)) return {plan: p, fallback: false, reason: ""};
+  if (isPlanRoutable(p)) return {plan: p, fallback: false, reason: "", effDay: dayKey};
   for (const fbDay of ["wd", "sa", "so"]) {
     const fp = getPlan(t, baseKey, fbDay);
     if (isPlanRoutable(fp)) {
       const unr = (t.unroutable && t.unroutable[baseKey] && t.unroutable[baseKey][dayKey]) || (p && p.reason) || "";
-      return {plan: fp, fallback: true, reason: unr};
+      // effDay: the day whose timetable is shown instead (times, headings and deep-link dates must use it)
+      return {plan: fp, fallback: true, reason: unr, effDay: fbDay};
     }
   }
-  return {plan: p, fallback: true, reason: (p && p.reason) || ""};
+  return {plan: p, fallback: true, reason: (p && p.reason) || "", effDay: dayKey};
 }
 
 function _enrichInter(segs, refSegs) {
@@ -4504,10 +4525,10 @@ function getSelectedWindow(t, baseKey, dayKey, opts) {
   const winOverride = opts && opts.winIdx !== undefined ? opts.winIdx : state.winIdx;
   const revOverride = opts && opts.revIdx !== undefined ? opts.revIdx : state.revIdx;
   const stayOverride = opts && opts.stayTargetMin !== undefined ? opts.stayTargetMin : state.stayTargetMin;
-  const {plan, fallback, reason} = getEffectivePlan(t, baseKey, dayKey);
+  const {plan, fallback, reason, effDay} = getEffectivePlan(t, baseKey, dayKey);
   const wins = getWindows(plan);
   const revs = getReturns(plan);
-  if (!wins.length) return {fwd: [], rev: [], wins: [], validRevs: [], revIdx: 0, lsr: null, fallback, reason, winIdx: 0, recIdx: 0, lsrIdx: -1};
+  if (!wins.length) return {fwd: [], rev: [], wins: [], validRevs: [], revIdx: 0, lsr: null, fallback, reason, effDay, winIdx: 0, recIdx: 0, lsrIdx: -1};
   let recIdx = plan.recFwdIdx;
   if (recIdx == null) {
     recIdx = Math.max(0, wins.findIndex(w => sameItin(w, plan.fwd)));
@@ -4565,7 +4586,7 @@ function getSelectedWindow(t, baseKey, dayKey, opts) {
   chosenIdx = Math.max(0, chosenIdx);
   // round trips with a timetabled middle stage: the automatic choice must leave time for it
   if (t.mid && (revOverride === null || revOverride === undefined) && pool.length) {
-    const ms = getMiddle(t, baseKey, dayKey, fwd, []);
+    const ms = getMiddle(t, baseKey, effDay, fwd, []);
     if (ms && ms.segs && ms.segs.length && ms.earliestArr != null) {
       const minDep = ms.earliestArr + MID_MIN_TRANSFER;
       if ((depMinutes(pool[chosenIdx]) ?? 0) < minDep) {
@@ -4580,7 +4601,7 @@ function getSelectedWindow(t, baseKey, dayKey, opts) {
     arr: revs[revs.length - 1][revs[revs.length - 1].length - 1]?.arr || "21:15",
     segs: revs[revs.length - 1]
   } : null);
-  return {fwd, rev, wins, validRevs: pool, revIdx: chosenIdx, lsr, fallback, reason, winIdx: idx, recIdx, lsrIdx};
+  return {fwd, rev, wins, validRevs: pool, revIdx: chosenIdx, lsr, fallback, reason, effDay, winIdx: idx, recIdx, lsrIdx};
 }
 
 function matchesFilter(t) {
@@ -4768,6 +4789,8 @@ function setLayer(k) {
   if (overlayTileLayer) { map.removeLayer(overlayTileLayer); overlayTileLayer = null; }
   const cfg = LAYERS[k];
   const isFile = location.protocol === "file:";
+  const mw = $("#mapWrap");
+  if (mw) mw.classList.toggle("sat-layer", k === "sat");
   baseTileLayer = L.tileLayer(isFile ? OFFLINE_TILE_SVG : cfg.url, {maxZoom: cfg.max, attribution: cfg.attr, crossOrigin: isFile || cfg.cors === false ? undefined : "anonymous"});
   baseTileLayer.addTo(map);
   if (cfg.overlay && !isFile) {
@@ -5265,26 +5288,48 @@ function toggleDone(id) {
   if (!id || !BY_ID[id]) return;
   const tDict = T();
   const was = isDone(id);
+  let undo = null;
   if (was) {
+    // snapshot for "Undo": one tap must not silently lose all visit dates
+    const snap = {
+      done: Object.prototype.hasOwnProperty.call(state.done, id) ? state.done[id] : undefined,
+      log: Array.isArray(state.doneLog[id]) ? state.doneLog[id].slice() : undefined,
+      tl: []
+    };
     delete state.done[id];
     delete state.doneLog[id];
     saveDone();
     // Timeline matches of this tour no longer count as done
-    if (state.tl) { state.tl.items.forEach(it => { if (it.type === "tour" && it.id === id && (it.status === "yes" || it.status === "auto")) it.status = "no"; }); saveTl(); }
+    if (state.tl) { state.tl.items.forEach(it => { if (it.type === "tour" && it.id === id && (it.status === "yes" || it.status === "auto")) { snap.tl.push([it, it.status]); it.status = "no"; } }); saveTl(); }
+    undo = () => {
+      if (isDone(id)) return;
+      if (snap.done !== undefined) state.done[id] = snap.done;
+      if (snap.log) state.doneLog[id] = snap.log;
+      saveDone();
+      if (snap.tl.length) { snap.tl.forEach(([it, st]) => { if (it.status === "no") it.status = st; }); saveTl(); }
+      syncDoneUI(id);
+      toast(T().doneRestored);
+    };
   } else {
     const n = new Date();
     addDoneDate(id, `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`);
   }
+  syncDoneUI(id);
+  if (undo) toast(tDict.doneRemoved, {action: undo, label: tDict.tlUndo, ms: 6000});
+  else toast(tDict.doneAdded);
+}
+function syncDoneUI(id) {
+  const tDict = T();
+  const on = isDone(id);
   document.querySelectorAll(`#detailDoneBtn[data-done-id="${CSS && CSS.escape ? CSS.escape(id) : id}"]`).forEach(btn => {
-    btn.setAttribute("aria-pressed", String(!was));
-    const lbl = was ? tDict.doneAdd : tDict.doneRemove;
+    btn.setAttribute("aria-pressed", String(on));
+    const lbl = on ? tDict.doneRemove : tDict.doneAdd;
     btn.setAttribute("aria-label", lbl);
     btn.title = lbl;
   });
   renderList();
   if (state.tab === "gemerkt" && !state.sel) renderSavedView();
   if (state.tab === "tagebuch" && !state.sel) renderJournalView();
-  toast(was ? tDict.doneRemoved : tDict.doneAdded);
 }
 
 function isFav(id) {
@@ -7642,9 +7687,10 @@ function isPkgInstalled(pkg) {
 
 function buildDetailUrls(t, baseKey, dayKey, winOpts) {
   const bKey = baseKey || state.base;
-  const dKey = dayKey || state.day;
   const bInfo = getBaseInfo(bKey);
-  const selWin = getSelectedWindow(t, bKey, dKey, winOpts);
+  const selWin = getSelectedWindow(t, bKey, dayKey || state.day, winOpts);
+  // on a day without connections the times come from another day type: the links must search on that day
+  const dKey = selWin.effDay || dayKey || state.day;
   const {fwd} = selWin;
   const title = tourTitle(t);
   const h = t.hike || {};
@@ -8103,13 +8149,14 @@ function renderDetailInner(t) {
   const urls = buildDetailUrls(t);
   const {bInfo, selWin, dep, hasTrack, destStop, endStop, mapyUrl} = urls;
   const {fwd, rev, wins, validRevs, revIdx, lsr, fallback, reason, winIdx, recIdx, lsrIdx} = selWin;
+  const effDay = selWin.effDay || state.day;
   const title = tourTitle(t);
   const sub = tourSub(t);
   const h = t.hike || {};
   const arr = rev[rev.length - 1]?.arr || "–";
   const fwdArr = fwd[fwd.length - 1]?.arr || "–";
   const revDep = rev[0]?.dep || "–";
-  const midSt = getMiddle(t, state.base, selWin.fallback ? "wd" : state.day, fwd, rev);
+  const midSt = getMiddle(t, state.base, effDay, fwd, rev);
   const hasMid = Boolean(midSt && midSt.segs.length);
   const stayMin = (fwd.length && rev.length) ? Math.max(0, minDiff(fwdArr, revDep)) : 0;
   const diffLbl = tDict.diff[t.difficulty] || t.difficulty || "leicht";
@@ -8329,8 +8376,8 @@ function renderDetailInner(t) {
   if (rev.length) dayRows.push({time: arr, name: tDict.backIn(bInfo.name), html: `<div class="dl-sub">${esc(tDict.lastSafeReturnShort(lsrDep))}</div>`});
   const dayLineHtml = dayRows.length ? `<ol class="day-line">${dayRows.map(r => `<li class="${r.cls || ""}"><time>${esc(r.time)}</time><div class="dl-body"><strong>${esc(r.name)}</strong>${r.html}</div></li>`).join("")}</ol>` : "";
   const dayDateLbl = (() => {
-    const d = new Date(linkDateIso(state.day) + "T12:00:00");
-    if (isNaN(d)) return tDict.dayLong[state.day];
+    const d = new Date(linkDateIso(effDay) + "T12:00:00");
+    if (isNaN(d)) return tDict.dayLong[effDay];
     const wd = d.toLocaleDateString(state.lang === "en" ? "en-GB" : "de-DE", {weekday: "short"}).replace(/\.$/, "");
     return state.lang === "en" ? `${wd} ${d.getDate()}/${d.getMonth() + 1}` : `${wd} ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.`;
   })();
@@ -8377,7 +8424,7 @@ function renderDetailInner(t) {
       <section class="dt-page" id="dtPage-tag" data-page="tag" role="tabpanel">
         ${phBoxHTML(t)}
         ${rcBoxHTML(t)}
-        ${fallback ? `<div class="box"><span class="chip warn">${esc(tDict.unroutableNotice(reason))}</span></div>` : ""}
+        ${fallback ? `<div class="box"><span class="chip warn">${esc(effDay !== state.day ? tDict.unroutableDayNotice(tDict.dayLong[state.day], tDict.dayLong[effDay], dayDateLbl, reason) : tDict.unroutableNotice(reason))}</span></div>` : ""}
         ${kpiHtml}
         <div class="box day-flow-box">
           <div class="box-head"><h4>${esc(tDict.yourDay(dayDateLbl))}</h4><a class="box-link" href="#detailTimes" data-a="times">${esc(tDict.changeTimes)}</a></div>
@@ -8397,7 +8444,7 @@ function renderDetailInner(t) {
       <div class="box schedule-box" id="detailTimes">
         <h4>${esc(tDict.changeTimes)}</h4>
         <div class="detail-bar-slot" id="detailBarSlot"></div>
-        <h4 class="sub-h">${esc(tDict.windowsTitle)} · ${esc(tDict.dayLong[state.day])}</h4>
+        <h4 class="sub-h">${esc(tDict.windowsTitle)} · ${esc(tDict.dayLong[effDay])}</h4>
         ${tpHtml}
         ${winsHtml}
         <h4 style="margin-top:10px">⏱ ${esc(tDict.stayChooserTitle)}</h4>
@@ -9665,7 +9712,7 @@ const TL_MODE_ICO = {IN_TRAIN: "🚆", IN_BUS: "🚌", IN_TRAM: "🚋", IN_SUBWA
 const tlModeIco = m => ownVal(TL_MODE_ICO, m) || "";
 /* ---------- the reconstructed day (legs from the Timeline, lines matched to the timetable) ---------- */
 const RC_COL = {rb: MODE_COLORS.rb, re: MODE_COLORS.re, ice: "#be123c", sbahn: MODE_COLORS.sbahn, tram: MODE_COLORS.tram, subway: "#1d4ed8",
-  bus: MODE_COLORS.bus, ferry: MODE_COLORS.ferry, car: "#475569", bike: "#65a30d", walk: "#15803D", other: "#64748b"};
+  bus: MODE_COLORS.bus, ferry: MODE_COLORS.ferry, car: "#475569", bike: "#4d7c0f", walk: "#15803D", other: "#64748b"};
 const rcCol = m => ownVal(RC_COL, m) || "#64748b";
 const rcIsRide = lg => lg && lg.m !== "stay" && lg.m !== "walk";
 function rcMin(a, b) {
