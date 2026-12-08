@@ -558,6 +558,14 @@ class StaticServer:
 # ---------------------------------------------------------------------------
 
 
+def _fake_weather(route: Any) -> None:
+    m = re.search(r"start_date=(\d{4}-\d{2}-\d{2})", route.request.url)
+    day = m.group(1) if m else _dt.date.today().isoformat()
+    route.fulfill(status=200, headers={"Access-Control-Allow-Origin": "*", "Content-Type": "application/json"}, body=json.dumps(
+        {"daily": {"time": [day], "weather_code": [3], "temperature_2m_max": [9.0], "temperature_2m_min": [3.0],
+                   "precipitation_probability_max": [20], "wind_speed_10m_max": [15]}}))
+
+
 class MobileAppHarness:
     """Manages headless Chromium at 412x915 mobile viewport with zero-error gate."""
 
@@ -599,6 +607,9 @@ class MobileAppHarness:
             ctx_kwargs["permissions"] = ["geolocation"]
             ctx_kwargs["geolocation"] = self.geolocation
         self.context = self._browser.new_context(**ctx_kwargs)
+        # weather on the tour page (Open-Meteo): a fixed forecast, so no test depends on (or loads) the real service;
+        # a test can register its own route on the page, which takes precedence
+        self.context.route("https://api.open-meteo.com/**", _fake_weather)
         self.page = self.context.new_page()
         self._attach_listeners(self.page)
         return self
