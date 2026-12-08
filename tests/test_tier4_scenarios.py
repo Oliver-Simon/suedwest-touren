@@ -921,6 +921,7 @@ class TestTier4UxReview(unittest.TestCase):
             txt = ui.detail_text()
             self.assertIn("keine passende Verbindung", txt)
             self.assertIn("Werktag (Mo–Fr)", txt)
+            self.assertNotRegex(txt, r"\d\.\.(\s|$)", "date in the notice ends with two dots")
             dates = set(re.findall(r"hd=(\d{4}-\d{2}-\d{2})", " ".join(pg.eval_on_selector_all('a[href*="bahn.de"]', "els => els.map(e => e.href)"))))
             self.assertTrue(dates, "no DB links")
             import datetime as _dt
