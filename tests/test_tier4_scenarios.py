@@ -987,3 +987,213 @@ class TestTier4UxReview(unittest.TestCase):
             # only the deliberately blocked live requests may fail
             self.assertEqual(h.page_errors, [])
             self.assertEqual([e for e in h.console_errors if "api.transitous.org" not in e], [])
+
+
+_MAPY_ALPHA = "0ABCD2EFGH4IJKLMN6OPQRST8UVWXYZ-1abcd3efgh5ijklmn7opqrst9uvwxyz"
+
+
+def _mapy_rc(points: list[tuple[float, float]]) -> str:
+    """Mapy's coordinate string (route links, parameter rc): x/y on a 2^28 grid, deltas in 2, 3 or 5 characters."""
+    def ser(delta: int, orig: int) -> str:
+        if -1024 <= delta < 1024:
+            return _MAPY_ALPHA[(delta + 1024) >> 6] + _MAPY_ALPHA[(delta + 1024) & 63]
+        if -32768 <= delta < 32768:
+            v = 0x20000 | (delta + 32768)
+            return "".join(_MAPY_ALPHA[(v >> s) & 63] for s in (12, 6, 0))
+        v = 0x30000000 | (orig & 0xFFFFFFF)
+        return "".join(_MAPY_ALPHA[(v >> s) & 63] for s in (24, 18, 12, 6, 0))
+    out, ox, oy = "", 0, 0
+    for lat, lon in points:
+        x = round((lon + 180) * (1 << 28) / 360)
+        y = round((lat + 90) * (1 << 28) / 180)
+        out += ser(x - ox, x) + ser(y - oy, y)
+        ox, oy = x, y
+    return out
+
+
+class TestTier4OwnTours(unittest.TestCase):
+    def test_t4_021_new_tour_place_link_mapy_kept_connections_daylight_weather_edit_calendar_share(self) -> None:
+        """08.12.2026: "+ Neue Tour" creates a tour from a destination, a Komoot link or a Mapy route link; the app
+        works out the connections for both bases and all day types and keeps them (shown again without network,
+        Sunday without service falls back to Mon–Fri), shows daylight and weather, the tour can be edited, goes into
+        the calendar and is shared with a link that opens the same day and base; a shared connection to an unknown
+        destination becomes a new tour."""
+        import datetime as _dt
+        from urllib.parse import parse_qs, urlsplit, unquote
+
+        cfg, loader = _cfg_loader()
+        curated = next(t for t in loader.data_json().get("tours", []) if t.get("source") != "user")
+        stop = {"name": "Lindenfels, Testhaltestelle", "lat": 49.6835, "lon": 8.7810}
+        calls: dict[str, list[str]] = {"plan": [], "brouter": [], "wx": []}
+        cors = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json"}
+
+        def transitous(route: Any) -> None:
+            u = urlsplit(route.request.url)
+            q = parse_qs(u.query)
+            body: Any = {}
+            if u.path.endswith("/reverse-geocode"):
+                lat, lon = (float(x) for x in q["place"][0].split(","))
+                body = [{"name": stop["name"], "lat": lat + 0.001, "lon": lon + 0.001, "id": "t:1"}]
+            elif u.path.endswith("/geocode"):
+                body = [{"name": stop["name"], "lat": stop["lat"], "lon": stop["lon"], "id": "t:1"}]
+            elif u.path.endswith("/plan"):
+                calls["plan"].append(route.request.url)
+                t0 = _dt.datetime.strptime(q["time"][0], "%Y-%m-%dT%H:%M:%SZ")
+                fl = [float(x) for x in q["fromPlace"][0].split(",")]
+                tl = [float(x) for x in q["toPlace"][0].split(",")]
+                its = []
+                if t0.weekday() != 6:   # Sunday: nothing runs
+                    for k in range(int(q["searchWindow"][0]) // 3600):
+                        dep = t0 + _dt.timedelta(hours=k, minutes=7)
+                        arr = dep + _dt.timedelta(minutes=48)
+                        its.append({"legs": [{"mode": "REGIONAL_RAIL", "routeShortName": "RB 99", "headsign": "Testziel",
+                                              "startTime": dep.strftime("%Y-%m-%dT%H:%M:%SZ"), "endTime": arr.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                              "from": {"name": "Teststart", "lat": fl[0], "lon": fl[1]},
+                                              "to": {"name": "Testziel", "lat": tl[0], "lon": tl[1]}}]})
+                body = {"itineraries": its}
+            route.fulfill(status=200, headers=cors, body=json.dumps(body))
+
+        def brouter(route: Any) -> None:
+            calls["brouter"].append(route.request.url)
+            ll = unquote(parse_qs(urlsplit(route.request.url).query)["lonlats"][0]).split("|")
+            wps = [tuple(float(v) for v in p.split(",")) for p in ll]
+            coords = []
+            for (lo0, la0), (lo1, la1) in zip(wps, wps[1:]):
+                coords += [[lo0 + (lo1 - lo0) * k / 10, la0 + (la1 - la0) * k / 10, 300 + k * 5] for k in range(10)]
+            coords.append([wps[-1][0], wps[-1][1], 350])
+            route.fulfill(status=200, headers=cors, body=json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "LineString", "coordinates": coords}}]}))
+
+        def weather(route: Any) -> None:
+            calls["wx"].append(route.request.url)
+            d = parse_qs(urlsplit(route.request.url).query)["start_date"][0]
+            route.fulfill(status=200, headers=cors, body=json.dumps({"daily": {"time": [d], "weather_code": [61], "temperature_2m_max": [7.4],
+                "temperature_2m_min": [2.1], "precipitation_probability_max": [60], "wind_speed_10m_max": [22]}}))
+
+        komoot = {"name": "Komoot-Testtour", "_embedded": {"coordinates": {"items": [
+            {"lat": 49.70 + i * 0.0015, "lng": 8.70 + i * 0.001, "alt": 250 + i} for i in range(60)]}}}
+        nominatim = [{"display_name": "Lindenfels, Kreis Bergstraße, Hessen, Deutschland", "name": "Lindenfels", "lat": "49.6840", "lon": "8.7800"}]
+        mapy_wps = [(49.6512, 8.6981), (49.6600, 8.7104), (49.6731, 8.7202)]
+        shared_db = "\n".join(["Bensheim → Lindenfels, Testhaltestelle", "Di, 08.12.2026", "", "Bus 665", "Richtung Lindenfels",
+                               "Ab 08:12 Bensheim", "An 09:01 Lindenfels, Testhaltestelle"])
+
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            pg = h.page
+            h.context.add_init_script("""window.__shared = [];
+                Object.defineProperty(Navigator.prototype, 'share', {configurable: true, get: () => async d => { window.__shared.push(d); }});""")
+            pg.route("https://api.transitous.org/**", transitous)
+            pg.route("https://brouter.de/**", brouter)
+            pg.route("https://api.open-meteo.com/**", weather)
+            pg.route("https://api.komoot.de/**", lambda r: r.fulfill(status=200, headers=cors, body=json.dumps(komoot)))
+            pg.route("https://nominatim.openstreetmap.org/**", lambda r: r.fulfill(status=200, headers=cors, body=json.dumps(nominatim)))
+            ui.open_url(srv.base_url)
+            pg.evaluate("() => { localStorage.clear(); localStorage.setItem('sw:base', JSON.stringify('jugenheim')); localStorage.setItem('sw:day', JSON.stringify('wd')); }")
+            pg.reload(wait_until="domcontentloaded")
+            ui.wait_for_cards()
+
+            # just a destination: search, pick, the tour page opens and fills itself
+            pg.locator('#pills .pill[data-f="new"]').click()
+            pg.wait_for_selector("#ntPlaceForm", state="visible")
+            pg.fill("#ntPlace", "Lindenfels")
+            pg.locator("#ntPlaceForm button[type=submit]").click()
+            pg.locator(".geo-item[data-nt-place]").first.click()
+            ui.wait_for_detail()
+            self.assertEqual(pg.locator("#detail h2").inner_text().strip(), "Lindenfels")
+            pg.wait_for_function("() => document.querySelector('#detail').innerText.includes('RB 99')", timeout=10000)
+            for _ in range(40):
+                if len(calls["plan"]) >= 12:
+                    break
+                pg.wait_for_timeout(250)
+            self.assertEqual(len(calls["plan"]), 12, "connections for 2 bases × 3 day types, there and back")
+            self.assertIn("Hell von", pg.locator("#detail .daylight").inner_text())
+            pg.wait_for_selector("#detail .wx:not([hidden])", timeout=6000)
+            wx = pg.locator("#detail .wx").inner_text()
+            self.assertIn("2–7 °C", wx)
+            self.assertIn("Regen 60 %", wx)
+            ui.select_day("so")
+            txt = ui.detail_text()
+            self.assertIn("keine passende Verbindung", txt)
+            self.assertIn("Werktag (Mo–Fr)", txt)
+            ui.select_day("wd")
+
+            # calendar (web: .ics file with outbound, hike and return)
+            with pg.expect_download(timeout=10000) as dl:
+                pg.locator("#calBtn").click()
+            from pathlib import Path as _P
+            ics = _P(dl.value.path()).read_text(encoding="utf-8")
+            self.assertTrue(dl.value.suggested_filename.endswith(".ics"))
+            self.assertEqual(ics.count("BEGIN:VEVENT"), 3, ics)
+            self.assertRegex(ics, r"DTSTART:\d{8}T\d{6}Z")
+            self.assertIn("SUMMARY:Hinfahrt: Lindenfels", ics)
+
+            # edit: name, note, suggestion for the catalogue
+            pg.locator('#dtTabs [data-page="info"]').click()
+            pg.fill("#ownName", "Lindenfels-Runde")
+            pg.fill("#ownNote", "Kaffee im Ort")
+            pg.locator("#ownSaveBtn").click()
+            self.assertEqual(pg.locator("#detail h2").inner_text().strip(), "Lindenfels-Runde")
+            self.assertIn("Kaffee im Ort", pg.locator("#detail .own-note").inner_text())
+            pg.locator("#ownCatalogBtn").click()
+            self.assertEqual(pg.locator("#ownCatalogBtn").get_attribute("aria-pressed"), "true")
+
+            # kept: without the live service the times are still there (no new request, no error box)
+            n_plan = len(calls["plan"])
+            pg.unroute("https://api.transitous.org/**")
+            pg.route("https://api.transitous.org/**", lambda r: r.fulfill(status=503, headers=cors, body=""))
+            pg.goto(srv.base_url)
+            ui.wait_for_cards()
+            pg.locator('#pills .pill[data-f="own"]').click()
+            pg.wait_for_timeout(400)
+            ui.open_card_matching("Lindenfels-Runde")
+            ui.wait_for_detail()
+            pg.wait_for_function("() => document.querySelector('#detail').innerText.includes('RB 99')", timeout=8000)
+            self.assertEqual(pg.locator("#livePlanRetryBtn").count(), 0)
+            self.assertIn("Verbindungen berechnet am", ui.detail_text())
+            self.assertEqual(len(calls["plan"]), n_plan, "kept connections were fetched again")
+            ui.go_back()
+            pg.unroute("https://api.transitous.org/**")
+            pg.route("https://api.transitous.org/**", transitous)
+
+            # Komoot link
+            pg.locator('#pills .pill[data-f="new"]').click()
+            pg.fill("#ntLink", "https://www.komoot.com/de-de/tour/123456789?share_token=abc&ref=wtd")
+            pg.locator("#ntLinkForm button[type=submit]").click()
+            pg.wait_for_function("() => (document.querySelector('#detail h2')?.innerText || '').includes('Komoot-Testtour')", timeout=10000)
+            self.assertRegex(ui.detail_text(), r"\d+,\d km")
+            ui.go_back()
+
+            # Mapy route link (waypoints in rc) → hiking route between exactly these waypoints
+            link = f"https://mapy.com/de/turisticka?planovani-trasy&rc={_mapy_rc(mapy_wps)}&rs=coor&rs=coor&rs=coor&x=8.71&y=49.66&z=13"
+            pg.locator('#pills .pill[data-f="new"]').click()
+            pg.fill("#ntLink", link)
+            pg.locator("#ntLinkForm button[type=submit]").click()
+            pg.wait_for_function("() => /Testhaltestelle/.test(document.querySelector('#detail h2')?.innerText || '')", timeout=10000)
+            self.assertEqual(len(calls["brouter"]), 1)
+            got = [tuple(float(v) for v in p.split(",")) for p in unquote(parse_qs(urlsplit(calls["brouter"][0]).query)["lonlats"][0]).split("|")]
+            self.assertEqual(len(got), 3)
+            for (lon, lat), (wlat, wlon) in zip(got, mapy_wps):
+                self.assertAlmostEqual(lat, wlat, places=4)
+                self.assertAlmostEqual(lon, wlon, places=4)
+            ui.go_back()
+
+            # a shared connection to a place without a tour: "new tour from here"
+            pg.evaluate("t => window.swHandleShared({kind: 'text', text: t})", shared_db)
+            pg.locator("[data-share-new]").click()
+            ui.wait_for_detail()
+            pg.wait_for_function("() => (document.querySelector('#detail h2')?.innerText || '').includes('Testhaltestelle')", timeout=10000)
+            self.assertGreater(pg.locator("#detail .shared-trip").count(), 0, "the shared connection is not on the new tour")
+
+            # share a catalogue tour: the link opens the same tour, day and base
+            pg.goto(f"{srv.base_url}#tour={curated['id']}&day=sa&base=karlsruhe")
+            pg.reload(wait_until="domcontentloaded")
+            ui.wait_for_detail()
+            self.assertEqual(pg.locator('#daySeg button[aria-pressed="true"]').get_attribute("data-d"), "sa")
+            self.assertIn("Karlsruhe", ui.header_text() + ui.detail_text())
+            pg.locator("#shareTourBtn").click()
+            pg.wait_for_timeout(300)
+            shared = pg.evaluate("() => window.__shared")
+            self.assertEqual(len(shared), 1)
+            self.assertIn(f"https://oliver-simon.github.io/suedwest-touren/#tour={curated['id']}&day=sa&base=karlsruhe", shared[0]["text"])
+
+            self.assertEqual(h.page_errors, [])
+            self.assertEqual([e for e in h.console_errors if "api.transitous.org" not in e], [])

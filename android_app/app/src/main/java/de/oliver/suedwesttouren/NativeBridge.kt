@@ -40,6 +40,25 @@ class NativeBridge(private val activity: MainActivity) {
         return if (hasMapy) "GPX → Mapy" else "GPX: App wählen"
     }
 
+    /** Reads a Mapy/Komoot link or a BRouter route for the web UI (no CORS; reports the final address after redirects).
+     *  Only https and only these hosts; the answer arrives as window.swFetchDone(id, {ok, status, url, text}). */
+    @JavascriptInterface
+    fun fetchUrl(id: String, url: String) = activity.fetchForWeb(id, url)
+
+    /** Opens the calendar app with a prefilled entry (the user saves it there). */
+    @JavascriptInterface
+    fun addCalendarEvent(title: String, beginMs: Double, endMs: Double, location: String, description: String): Boolean =
+        activity.addCalendarEvent(title, beginMs.toLong(), endMs.toLong(), location, description)
+
+    /** Shares a file (e.g. the GPX of an own tour) together with a text. */
+    @JavascriptInterface
+    fun shareFile(fileName: String, mime: String, content: String, text: String, title: String): Boolean =
+        activity.shareFile(fileName, mime, content, text, title)
+
+    /** Shares a text (tour link). */
+    @JavascriptInterface
+    fun shareText(text: String, title: String): Boolean = activity.shareText(text, title)
+
     @JavascriptInterface
     fun isInstalled(pkg: String): Boolean = activity.isInstalled(pkg)
 

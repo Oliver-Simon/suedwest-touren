@@ -537,6 +537,98 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    private val webFetcher = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val fetchHosts = Regex("^([a-z0-9-]+\\.)*(mapy\\.(cz|com)|komoot\\.(com|de)|brouter\\.de)$", RegexOption.IGNORE_CASE)
+
+    fun fetchForWeb(id: String, url: String) {
+        webFetcher.execute {
+            val res = JSONObject()
+            try {
+                var u = java.net.URL(url)
+                if (u.protocol != "https" || !fetchHosts.matches(u.host)) throw IllegalArgumentException("host")
+                var hops = 0
+                var status: Int
+                var text = ""
+                while (true) {
+                    val c = u.openConnection() as java.net.HttpURLConnection
+                    c.instanceFollowRedirects = false
+                    c.connectTimeout = 10_000
+                    c.readTimeout = 15_000
+                    c.setRequestProperty("User-Agent", "SuedwestTouren/1.0 (Android)")
+                    c.setRequestProperty("Accept", "application/json, application/geo+json, text/html;q=0.8, */*;q=0.5")
+                    status = c.responseCode
+                    val loc = c.getHeaderField("Location")
+                    if (status in 300..399 && loc != null && hops < 6) {
+                        c.disconnect()
+                        val next = java.net.URL(u, loc)
+                        hops++
+                        u = next
+                        // a redirect elsewhere: the address is all the web UI needs (a Mapy short link → route link)
+                        if (next.protocol != "https" || !fetchHosts.matches(next.host)) { status = 200; break }
+                        continue
+                    }
+                    val stream = if (status >= 400) c.errorStream else c.inputStream
+                    text = stream?.use { s ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(16_384)
+                        while (buf.size() < 3_000_000) { val n = s.read(chunk); if (n < 0) break; buf.write(chunk, 0, n) }
+                        buf.toString("UTF-8")
+                    } ?: ""
+                    c.disconnect()
+                    break
+                }
+                res.put("ok", status in 200..299).put("status", status).put("url", u.toString()).put("text", text)
+            } catch (e: Exception) {
+                res.put("ok", false).put("error", e.javaClass.simpleName)
+            }
+            val js = "window.swFetchDone && window.swFetchDone(${JSONObject.quote(id)}, $res)"
+            runOnUiThread { webView.evaluateJavascript(js, null) }
+        }
+    }
+
+    fun addCalendarEvent(title: String, beginMs: Long, endMs: Long, location: String, description: String): Boolean = try {
+        val i = Intent(Intent.ACTION_INSERT)
+            .setData(android.provider.CalendarContract.Events.CONTENT_URI)
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginMs)
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, endMs)
+            .putExtra(android.provider.CalendarContract.Events.TITLE, title)
+            .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, location)
+            .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, description)
+        startActivity(i)
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "no calendar app", e)
+        false
+    }
+
+    fun shareFile(fileName: String, mime: String, content: String, text: String, title: String): Boolean = try {
+        val dir = File(cacheDir, "export").apply { mkdirs() }
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24 * 3600_000L }?.forEach { it.delete() }
+        val safe = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "tour.gpx" }
+        val file = File(dir, safe).apply { writeText(content, Charsets.UTF_8) }
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val share = Intent(Intent.ACTION_SEND)
+            .setType(mime)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_TEXT, text)
+            .putExtra(Intent.EXTRA_SUBJECT, title)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(share, title))
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "shareFile failed", e)
+        false
+    }
+
+    fun shareText(text: String, title: String): Boolean = try {
+        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, title)
+        startActivity(Intent.createChooser(share, title))
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "shareText failed", e)
+        false
+    }
+
     override fun onPause() {
         super.onPause()
         pendingLaunch = null
