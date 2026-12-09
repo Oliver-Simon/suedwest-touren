@@ -9777,7 +9777,8 @@ async function fetchT(url, ms = 12000) {
 }
 async function nearestStop(lat, lon) {
   const r = await fetchT(`${TRANSITOUS}/reverse-geocode?place=${lat},${lon}&type=STOP`);
-  const arr = r.ok ? await r.json() : [];
+  if (!r.ok) throw new Error(`Transitous ${r.status}`);
+  const arr = await r.json();
   const best = (arr || []).map(s => ({s, d: haversineM([lat, lon], [s.lat, s.lon])})).sort((a, b) => a.d - b.d)[0];
   return best ? {stop: {name: best.s.name, lat: best.s.lat, lon: best.s.lon, transitousId: best.s.id}, distM: Math.round(best.d)} : null;
 }
@@ -9924,9 +9925,11 @@ window.addEventListener("online", () => { const t = state.sel && BY_ID[state.sel
 // a GPX imported offline starts at the track ends; the stops are looked up on the first online opening
 async function resolvePendingStops(t) {
   const h = t.hike || {};
-  const [s0, s1] = await Promise.all([nearestStop(h.startCoord[0], h.startCoord[1]), nearestStop(h.endCoord[0], h.endCoord[1])]);
-  if (!s0 || !s1) throw new Error("no stops");
+  let [s0, s1] = await Promise.all([nearestStop(h.startCoord[0], h.startCoord[1]), nearestStop(h.endCoord[0], h.endCoord[1])]);
   const tDict = T();
+  // no stop nearby: the track end itself (the connection search walks from there)
+  s0 = s0 || {stop: {name: t.transit.startStop?.name || tDict.gpxStartPt, lat: h.startCoord[0], lon: h.startCoord[1]}, distM: 0};
+  s1 = s1 || {stop: {name: t.transit.endStop?.name || tDict.gpxEndPt, lat: h.endCoord[0], lon: h.endCoord[1]}, distM: 0};
   Object.assign(t.transit, {startStop: s0.stop, endStop: s1.stop, walkToStartM: s0.distM, walkFromEndM: s1.distM});
   delete t.transit.stopsPending;
   t.subtitle = {de: I18N.de.importSub(s0.stop.name, s1.stop.name), en: I18N.en.importSub(s0.stop.name, s1.stop.name)};
@@ -10600,14 +10603,13 @@ async function importTrack(pts, name, opts) {
     try { entry = await bestRingEntry(pts, state.base); } catch (e) { entry = null; }
     if (entry) g = trackStats(rotateRing(pts, entry.idx), name);
   }
-  let s0 = null, s1 = null;
-  try { [s0, s1] = await Promise.all([nearestStop(g.start[0], g.start[1]), nearestStop(g.end[0], g.end[1])]); } catch (e) {}
-  // offline: keep the track anyway, with its ends as provisional start/end (stops follow when online)
-  const pending = !s0 || !s1;
-  if (pending) {
-    s0 = {stop: {name: tDict.gpxStartPt, lat: g.start[0], lon: g.start[1]}, distM: 0};
-    s1 = {stop: {name: tDict.gpxEndPt, lat: g.end[0], lon: g.end[1]}, distM: 0};
-  }
+  let s0 = null, s1 = null, pending = false;
+  try { [s0, s1] = await Promise.all([nearestStop(g.start[0], g.start[1]), nearestStop(g.end[0], g.end[1])]); } catch (e) { pending = true; }
+  // offline: provisional ends, the stops follow when online. No stop nearby (deep in the forest) is no error:
+  // the connections are planned from the track end itself, with the walk to the next stop
+  if (pending) s0 = s1 = null;
+  s0 = s0 || {stop: {name: tDict.gpxStartPt, lat: g.start[0], lon: g.start[1]}, distM: 0};
+  s1 = s1 || {stop: {name: tDict.gpxEndPt, lat: g.end[0], lon: g.end[1]}, distM: 0};
   const nm = g.name || tDict.linkTourName(s0.stop.name, s1.stop.name);
   const ring = haversineM(g.start, g.end) < 300;
   const fields = {
@@ -10651,10 +10653,9 @@ async function importTrack(pts, name, opts) {
 async function createPlaceTour(place, walkMin, opts) {
   const o = opts || {};
   const tDict = T();
-  let s = null;
-  try { s = await nearestStop(place.lat, place.lon); } catch (e) {}
-  const pending = !s;
-  if (pending) s = {stop: {name: place.short || place.name, lat: place.lat, lon: place.lon}, distM: 0};
+  let s = null, pending = false;
+  try { s = await nearestStop(place.lat, place.lon); } catch (e) { pending = true; }
+  if (!s) s = {stop: {name: place.short || place.name, lat: place.lat, lon: place.lon}, distM: 0};
   const wm = Math.max(30, Math.min(720, Math.round(Number(walkMin) || 180)));
   const nm = place.short || place.name;
   const t = {
