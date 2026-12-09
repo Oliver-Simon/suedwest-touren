@@ -6985,13 +6985,16 @@ function importUserToursFromBackup(list, images) {
     Object.assign(TL_IMAGES_BOOT, imgs);
   }
   for (const t of Array.isArray(list) ? list : []) {
-    if (!t || typeof t.id !== "string" || t.source !== "user" || !t.hike || !t.transit) continue;
+    if (!t || typeof t.id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(t.id) || t.source !== "user" || !t.hike || !t.transit) continue;
     const have = BY_ID[t.id];
     if (have) {
       if (have.source === "user" && t.editedAt && (!have.editedAt || t.editedAt > have.editedAt)) {
-        const keep = {plans: have.plans, img: have.img};
+        const sameTrack = ownSig(have) === ownSig(t);
+        const keep = {plans: sameTrack ? have.plans : {}, img: have.img};
         Object.keys(have).forEach(k => delete have[k]);
         Object.assign(have, t, keep);
+        forgetTrackCaches(have);
+        if (!sameTrack) ownKv("del", `plans:${have.id}`);
         n++;
       }
       continue;
@@ -8211,10 +8214,12 @@ function buildGpxXml(t) {
     const {fwd} = getSelectedWindow(t, state.base, state.day);
     fwd.forEach(s => rawPts.push(...getSegmentCoords(s, bInfo, ss)));
   }
-  // Ensure at least 12 valid points within Southwest bounds (47..51.5, 6..11)
+  // Ensure at least 12 valid points within Southwest bounds (47..51.5, 6..11) – an own track is exported as it is
   const swPts = rawPts.filter(p => p[0] >= 47.0 && p[0] <= 51.5 && p[1] >= 6.0 && p[1] <= 11.0);
   const finalPts = [];
-  if (swPts.length >= 12) {
+  if (t.source === "user" && h.hasGpx && rawPts.length >= 2) {
+    finalPts.push(...rawPts);
+  } else if (swPts.length >= 12) {
     finalPts.push(...swPts);
   } else {
     const lat0 = Math.max(47.5, Math.min(51.0, Number(ss.lat || 49.35)));
@@ -9725,7 +9730,10 @@ function parseGpxPts(xml, fileName) {
   return {pts, name};
 }
 function trackStats(ptsIn, name) {
-  const pts = (ptsIn || []).filter(p => p && isFinite(p[0]) && isFinite(p[1]));
+  const pts = (ptsIn || []).filter(p => p && isFinite(p[0]) && isFinite(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180).map(p => p.slice());
+  // a point without height takes the last known one (never 0 m: that would add the whole height twice)
+  let last = pts.find(p => isFinite(p[2]))?.[2];
+  pts.forEach(p => { if (isFinite(p[2])) last = p[2]; else if (last !== undefined) p[2] = last; });
   if (pts.length < 2) return null;
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + haversineM(pts[i - 1], pts[i]) / 1000);
@@ -9774,7 +9782,7 @@ async function nearestStop(lat, lon) {
   return best ? {stop: {name: best.s.name, lat: best.s.lat, lon: best.s.lon, transitousId: best.s.id}, distM: Math.round(best.d)} : null;
 }
 function berlinHHMM(iso) {
-  return new Intl.DateTimeFormat("de-DE", {timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hour12: false}).format(new Date(iso));
+  return new Intl.DateTimeFormat("de-DE", {timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).format(new Date(iso));
 }
 function motisMode(leg) {
   const m = String(leg.mode || "").toUpperCase();
@@ -9819,7 +9827,7 @@ async function motisPlan(from, to, dateIso, startLocalHour, windowSec) {
   const seen = new Set();
   return (d.itineraries || []).map(motisItinToSegs).filter(s => s.length && s.some(x => x.kind === "ride"))
     .filter(s => { const k = s.map(x => x.dep + x.line).join("|"); if (seen.has(k)) return false; seen.add(k); return true; })
-    .sort((a, b) => (parseHHMM(a[0].dep) ?? 0) - (parseHHMM(b[0].dep) ?? 0));
+    .sort((a, b) => (toAbsMin(a[0].dep) ?? 0) - (toAbsMin(b[0].dep) ?? 0));
 }
 /* live plan for an own tour (same shape as hydrated planner plans) */
 async function buildLivePlan(t, baseKey, dayKey) {
@@ -9842,14 +9850,14 @@ async function buildLivePlan(t, baseKey, dayKey) {
   const wmin = Number(t.hike?.walkMin) || 60;
   // recommended: from 07:30 on, but early enough that the hike ends before sunset (winter!)
   const sun = sunTimes(dateIso, ss.lat, ss.lon);
-  const depOf = it => parseHHMM(it[0].dep) ?? 0;
-  const bright = it => !sun || (parseHHMM(it[it.length - 1].arr) ?? 600) + wmin + 15 <= sun.set;
+  const depOf = it => toAbsMin(it[0].dep) ?? 0;
+  const bright = it => !sun || (toAbsMin(it[it.length - 1].arr) ?? 600) + wmin + 15 <= sun.set;
   let fi = fwd.findIndex(it => depOf(it) >= 7 * 60 + 30 && bright(it));
   if (fi < 0) fi = fwd.findIndex(it => depOf(it) >= 5 * 60 + 30 && bright(it));
   if (fi < 0) fi = fwd.findIndex(it => depOf(it) >= 7 * 60 + 30);
   if (fi < 0) fi = 0;
-  const fwdArr = parseHHMM(fwd[fi][fwd[fi].length - 1].arr) ?? 600;
-  let ri = rev.findIndex(it => (parseHHMM(it[0].dep) ?? 0) >= fwdArr + wmin + 30);
+  const fwdArr = toAbsMin(fwd[fi][fwd[fi].length - 1].arr) ?? 600;
+  let ri = rev.findIndex(it => (toAbsMin(it[0].dep) ?? 0) >= fwdArr + wmin + 30);
   if (ri < 0) ri = rev.length - 1;
   const last = rev[rev.length - 1];
   return {
@@ -9865,6 +9873,8 @@ async function ensureLivePlan(t, opts) {
   const jobs = ownPlanJobs(t).slice(0, t.fromTimeline ? 1 : undefined).filter(([b, d]) => !t.fromTimeline || (b === state.base && d === state.day));
   if (!jobs.length) return;
   OWN_JOBS.add(t.id);
+  const gen = t._gen || 0;
+  const alive = () => BY_ID[t.id] === t && (t._gen || 0) === gen;   // deleted or track replaced: stop
   const show = () => { if (state.sel === t.id) { renderDetail(t); drawSingle(t); } };
   const isCur = (b, d) => b === state.base && d === state.day;
   let saved = false;
@@ -9877,11 +9887,13 @@ async function ensureLivePlan(t, opts) {
       }
     }
     for (const [b, d] of jobs) {
+      if (!alive()) break;
       const prev = t.plans && t.plans[b] && t.plans[b][d];
       const keep = Boolean(prev && isPlanRoutable(prev));      // a stale plan stays visible while the new one loads
       if (!keep) { setOwnPlan(t, b, d, loadingPlan()); if (isCur(b, d)) show(); }
       try {
         const p = await buildLivePlan(t, b, d);
+        if (!alive()) break;
         p.tried = true;
         p.at = new Date().toISOString();
         setOwnPlan(t, b, d, p);
@@ -9889,11 +9901,13 @@ async function ensureLivePlan(t, opts) {
         if (isCur(b, d)) show();
       } catch (e) {
         setOwnPlan(t, b, d, keep ? prev : (isCur(b, d) ? failedPlan() : undefined));
-        if (isCur(b, d) || navigator.onLine === false) break;   // offline: the rest later
+        break;   // offline or the service is busy: the rest later (refresh, back online, next opening)
       }
     }
   } finally {
     OWN_JOBS.delete(t.id);
+    if (BY_ID[t.id] !== t) return;                     // deleted meanwhile: nothing to keep or show
+    if ((t._gen || 0) !== gen) { ensureLivePlan(t); return; }   // new track: start over for it
     if (saved && !t.fromTimeline) saveOwnPlans(t);
     if (!(opts && opts.quiet) || state.sel === t.id) show();   // a day without connection may now fall back to one that has
     if (state.sel !== t.id) renderList();
@@ -9915,14 +9929,14 @@ async function resolvePendingStops(t) {
   const tDict = T();
   Object.assign(t.transit, {startStop: s0.stop, endStop: s1.stop, walkToStartM: s0.distM, walkFromEndM: s1.distM});
   delete t.transit.stopsPending;
-  t.subtitle = {de: tDict.importSub(s0.stop.name, s1.stop.name), en: tDict.importSub(s0.stop.name, s1.stop.name)};
+  t.subtitle = {de: I18N.de.importSub(s0.stop.name, s1.stop.name), en: I18N.en.importSub(s0.stop.name, s1.stop.name)};
   t.places = [s0.stop.name, s1.stop.name];
   saveUserTours();
 }
 
 /* own tours persist in localStorage (without plans – those are fetched live) */
 function saveUserTours() {
-  store.set("userTours", TOURS.filter(t => t.source === "user").map(t => Object.assign({}, t, {plans: {}, img: undefined, photo: t.photoKey ? undefined : t.photo})));
+  return store.set("userTours", TOURS.filter(t => t.source === "user").map(t => Object.assign({}, t, {plans: {}, img: undefined, photo: t.photoKey ? undefined : t.photo})));
 }
 async function importGpxTour(xml, fileName) {
   const tr = parseGpxPts(xml, fileName);
@@ -9941,6 +9955,8 @@ function deleteUserTour(id) {
   if (state.activeTrip && state.activeTrip.tourId === id) stopTrip();
   if (state.sel === id) closeTour();
   dropOwnTourData(id);
+  if ((state.sharedTrips || []).some(x => x.tourId === id)) { state.sharedTrips = state.sharedTrips.filter(x => x.tourId !== id); saveSharedTrips(); }
+  if (state.sourceFilter === "own" && !TOURS.some(t => t.source === "user")) state.sourceFilter = null;
   renderPills();
   renderList();
 }
@@ -9967,6 +9983,8 @@ Object.assign(I18N.de, {
   ntLinkBad: "Mit diesem Link kann die App nichts anfangen – unterstützt sind Links aus Mapy und Komoot.",
   ntLinkFailed: "Strecke konnte nicht geladen werden (offline?). Sonst in Mapy/Komoot „Exportieren → GPX“ und die Datei mit Südwest-Touren teilen.",
   ntMapyShortWeb: "Mapy-Kurzlinks (mapy.com/s/…) kann nur die Android-App öffnen – hier bitte den langen Link oder die GPX-Datei nehmen.",
+  ntKomootWeb: "Komoot-Links liest im Browser nicht jede Seite mit – in der Android-App klappt es, sonst in Komoot „GPX herunterladen“ und die Datei wählen.",
+  ownPhotoQuota: "Kein Platz mehr für das Bild – bitte Speicher freigeben.",
   ntPlaceCreated: n => `„${n}“ angelegt – die Verbindungen werden berechnet`,
   ntNoPlace: "Ort nicht gefunden",
   placeSub: s => `Eigene Tour · ab ${s}`,
@@ -10024,6 +10042,8 @@ Object.assign(I18N.en, {
   ntLinkBad: "The app can't use this link – links from Mapy and Komoot work.",
   ntLinkFailed: "The track could not be loaded (offline?). Otherwise use “Export → GPX” in Mapy/Komoot and share the file with Südwest-Touren.",
   ntMapyShortWeb: "Mapy short links (mapy.com/s/…) only open in the Android app – please use the long link or the GPX file here.",
+  ntKomootWeb: "Browsers may not read Komoot links – it works in the Android app; otherwise download the GPX in Komoot and choose the file.",
+  ownPhotoQuota: "No space left for the picture – please free some storage.",
   ntPlaceCreated: n => `“${n}” added – working out the connections`,
   ntNoPlace: "Place not found",
   placeSub: s => `Own tour · from ${s}`,
@@ -10150,7 +10170,9 @@ async function refreshOwnPlans() {
   if (ownPlansReady) await ownPlansReady;
   for (const t of TOURS.filter(x => x.source === "user" && !x.fromTimeline)) {
     if (navigator.onLine === false) return;
-    if (ownPlanJobs(t).length) await ensureLivePlan(t, {quiet: true});
+    if (!ownPlanJobs(t).length) continue;
+    await ensureLivePlan(t, {quiet: true});
+    await new Promise(r => setTimeout(r, 800));        // one tour after another, gently
   }
 }
 function ownPlanJobs(t) {
@@ -10187,7 +10209,7 @@ function sunTimes(dateIso, lat, lon) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateIso)) || !isFinite(la) || !isFinite(lo)) return null;
   const rad = Math.PI / 180;
   const J = Date.parse(`${dateIso}T12:00:00Z`) / 864e5 + 2440587.5;
-  const n = Math.ceil(J - 2451545.0009 + lo / 360);
+  const n = Math.round(J - 2451545.0009 + lo / 360);
   const Js = 2451545.0009 - lo / 360 + n;                 // mean solar noon (east of Greenwich: earlier)
   const M = (357.5291 + 0.98560028 * (Js - 2451545)) % 360;
   const C = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad);
@@ -10311,6 +10333,7 @@ function tripDayTimes(t) {
 function legsText(segs) {
   return segs.filter(s => s.kind === "ride").map(s => `${s.dep} ${s.line || ""} ${cleanStopName(s.from, "")} → ${s.arr} ${cleanStopName(s.to, "")}`.replace(/\s+/g, " ").trim()).join("\n");
 }
+const uidOf = t => String(t.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) || "tour";
 function addToCalendar(t) {
   const tDict = T();
   const x = tripDayTimes(t);
@@ -10325,9 +10348,9 @@ function addToCalendar(t) {
   const icsEsc = s => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
   const ev = (uid, a, b, sum, loc, d) => ["BEGIN:VEVENT", `UID:${uid}@suedwest-touren`, `DTSTAMP:${z(Date.now())}`, `DTSTART:${z(a)}`, `DTEND:${z(b)}`, `SUMMARY:${icsEsc(sum)}`, loc ? `LOCATION:${icsEsc(loc)}` : "", d ? `DESCRIPTION:${icsEsc(d)}` : "", "END:VEVENT"].filter(Boolean);
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Suedwest-Touren//DE", "CALSCALE:GREGORIAN",
-    ...ev(`${t.id}-${x.iso}-out`, x.beginMs, x.outArrMs || x.beginMs, `${tDict.calOut}: ${tourTitle(t)}`, where, legsText(x.fwd)),
-    ...(x.outArrMs && x.retDepMs && x.retDepMs > x.outArrMs ? ev(`${t.id}-${x.iso}-hike`, x.outArrMs, x.retDepMs, `${tDict.calHike}: ${tourTitle(t)}`, cleanStopName(x.fwd[x.fwd.length - 1].to, ""), t.note || "") : []),
-    ...(x.rev.length && x.retDepMs ? ev(`${t.id}-${x.iso}-ret`, x.retDepMs, x.endMs, `${tDict.calRet}: ${tourTitle(t)}`, cleanStopName(x.rev[0].from, ""), legsText(x.rev)) : []),
+    ...ev(`${uidOf(t)}-${x.iso}-out`, x.beginMs, x.outArrMs || x.beginMs, `${tDict.calOut}: ${tourTitle(t)}`, where, legsText(x.fwd)),
+    ...(x.outArrMs && x.retDepMs && x.retDepMs > x.outArrMs ? ev(`${uidOf(t)}-${x.iso}-hike`, x.outArrMs, x.retDepMs, `${tDict.calHike}: ${tourTitle(t)}`, cleanStopName(x.fwd[x.fwd.length - 1].to, ""), t.note || "") : []),
+    ...(x.rev.length && x.retDepMs ? ev(`${uidOf(t)}-${x.iso}-ret`, x.retDepMs, x.endMs, `${tDict.calRet}: ${tourTitle(t)}`, cleanStopName(x.rev[0].from, ""), legsText(x.rev)) : []),
     "END:VCALENDAR"];
   const blob = new Blob([lines.join("\r\n") + "\r\n"], {type: "text/calendar;charset=utf-8"});
   const a = document.createElement("a");
@@ -10356,12 +10379,13 @@ async function shareTourLink(t) {
   }
   if (t.note) lines.push(`📝 ${t.note}`);
   const url = tourShareUrl(t);
-  if (url) lines.push(url); else lines.push(tDict.shareOwnHint);
+  if (url) lines.push(url);
   const text = lines.join("\n");
+  const withFile = `${text}\n${tDict.shareOwnHint}`;
   const own = t.source === "user" && Array.isArray(hikePolyPts(t)) && hikePolyPts(t).length > 1;
   const fname = `${String(tourTitle(t)).replace(/[^A-Za-z0-9ÄÖÜäöüß_-]+/g, "_").slice(0, 40) || t.id}.gpx`;
   if (own && NATIVE && typeof NATIVE.shareFile === "function") {
-    try { if (NATIVE.shareFile(fname, "application/gpx+xml", buildGpxXml(t), text, tourTitle(t))) return; } catch (e) {}
+    try { if (NATIVE.shareFile(fname, "application/gpx+xml", buildGpxXml(t), withFile, tourTitle(t))) return; } catch (e) {}
   }
   if (NATIVE && typeof NATIVE.shareText === "function") {
     try { if (NATIVE.shareText(text, tourTitle(t))) return; } catch (e) {}
@@ -10371,7 +10395,7 @@ async function shareTourLink(t) {
       const data = {title: tourTitle(t), text};
       if (own && typeof File === "function") {
         const f = new File([buildGpxXml(t)], fname, {type: "application/gpx+xml"});
-        if (navigator.canShare && navigator.canShare({files: [f]})) data.files = [f];
+        if (navigator.canShare && navigator.canShare({files: [f]})) { data.files = [f]; data.text = withFile; }
       }
       await navigator.share(data);
       return;
@@ -10424,7 +10448,7 @@ async function komootTrack(ref) {
   return {pts, name: String((d && d.name) || "").trim()};
 }
 // Mapy's own route links keep the waypoints in "rc" (codec as in the old Mapy JS API: 2/3/5 characters per value)
-const MAPY_ALPHA = "0ABCD2EFGH4IJKLMN6OPQRST8UVWXYZ-1abcd3efgh5ijklmn7opqrst9uvwxyz";
+const MAPY_ALPHA = "0ABCD2EFGH4IJKLMN6OPQRST8UVWXYZ-1abcd3efgh5ijklmn7opqrst9uvwxyz.";
 function mapyDecodeRc(str) {
   const arr = String(str || "").trim().split("").reverse();
   const num = n => {
@@ -10477,7 +10501,10 @@ async function routeHike(wps) {
 }
 function extUrlOf(text) {
   const m = String(text || "").match(/https?:\/\/[^\s<>"']+/i);
-  return m ? m[0].replace(/[).,;]+$/, "") : "";
+  if (!m) return "";
+  // trailing punctuation belongs to the sentence – except a "." that ends Mapy's rc code (its 64th character)
+  const u = m[0].replace(/[),;]+$/, "");
+  return /[?&]rc=[^&]*$/.test(u) ? u : u.replace(/\.+$/, "");
 }
 const isTourLink = text => /(^|[/.])komoot\.(com|de)\/|mapy\.(cz|com)\//i.test(extUrlOf(text));
 async function importTourLink(text) {
@@ -10494,6 +10521,7 @@ async function importTourLink(text) {
     if (/(^|\.)mapy\.(cz|com)$/i.test(u.hostname)) {
       if (/^\/s\//.test(u.pathname)) {
         if (!(NATIVE && typeof NATIVE.fetchUrl === "function")) { toast(tDict.ntMapyShortWeb, {ms: 9000}); return false; }
+        u.protocol = "https:";
         u = new URL((await extFetch(u.href)).url);
       }
       const wps = mapyPoints(u);
@@ -10502,7 +10530,7 @@ async function importTourLink(text) {
       return Boolean(await importTrack(pts, "", {link: u.href}));
     }
   } catch (e) {
-    toast(tDict.ntLinkFailed, {ms: 9000});
+    toast(!NATIVE && komootRef(u) ? tDict.ntKomootWeb : tDict.ntLinkFailed, {ms: 9000});
     return false;
   }
   toast(tDict.ntLinkBad, {ms: 7000});
@@ -10540,11 +10568,18 @@ async function bestRingEntry(pts, baseKey) {
   let best = null;
   for (const c of [...cands.values()].sort((a, b2) => a.d - b2.d).slice(0, 4)) {
     if (c.idx === 0) continue;
-    const s = await score({lat: c.stop.lat, lon: c.stop.lon}).catch(() => Infinity);
+    const s = await score({lat: pts[c.idx][0], lon: pts[c.idx][1]}).catch(() => Infinity);
     if (!best || s < best.s) best = Object.assign({s}, c);
   }
   if (!best || !isFinite(best.s) || (isFinite(base0) && best.s + 15 > base0)) return null;
   return {idx: best.idx, stop: best.stop, gain: isFinite(base0) ? base0 - best.s : 0};
+}
+function forgetTrackCaches(t) {
+  hikePolyCache.delete(t.id);
+  loopCache.delete(t.id);
+  delete t._cum;
+  delete t._elevFitFor;
+  t._gen = (t._gen || 0) + 1;          // a connection search still running for the old track stops
 }
 function rotateRing(pts, i) {
   const closed = haversineM(pts[0], pts[pts.length - 1]) < 30;
@@ -10577,7 +10612,7 @@ async function importTrack(pts, name, opts) {
   const ring = haversineM(g.start, g.end) < 300;
   const fields = {
     region: regionOfCoord(g.start[0], g.start[1]), ring,
-    subtitle: {de: tDict.importSub(s0.stop.name, s1.stop.name), en: tDict.importSub(s0.stop.name, s1.stop.name)},
+    subtitle: {de: I18N.de.importSub(s0.stop.name, s1.stop.name), en: I18N.en.importSub(s0.stop.name, s1.stop.name)},
     places: [s0.stop.name, s1.stop.name],
     transit: Object.assign({kind: "gpx_linked", startStop: s0.stop, endStop: s1.stop, vias: [], walkToStartM: s0.distM, walkFromEndM: s1.distM}, pending ? {stopsPending: true} : {}),
     hike: Object.assign({hasGpx: true, distKm: g.distKm, elevGainM: g.up, elevLossM: g.down, walkMin: g.walkMin, poly5: g.poly5, elevProfile: g.prof,
@@ -10589,6 +10624,7 @@ async function importTrack(pts, name, opts) {
   if (t && t.source === "user") {
     Object.assign(t, fields);
     delete t.placeOnly;
+    forgetTrackCaches(t);
     if (!t.diffEdited) t.difficulty = diff;
     t.editedAt = new Date().toISOString();
     await dropOwnPlans(t);
@@ -10600,10 +10636,11 @@ async function importTrack(pts, name, opts) {
     TOURS.push(t);
     BY_ID[t.id] = t;
   }
-  saveUserTours();
+  const saved = saveUserTours();     // false: storage full, the warning stays visible instead of a success
   renderPills();
-  if (o.replaceId) toast(tDict.ownGpxDone);
-  else if (entry) toast(tDict.ringEntryMoved(entry.stop.name, Math.round(entry.gain)), {ms: 6000});
+  if (!saved) {}
+  else if (o.replaceId) toast(tDict.ownGpxDone);
+  else if (entry) toast(entry.gain > 0 ? tDict.ringEntryMoved(entry.stop.name, Math.round(entry.gain)) : tDict.ringEntryNote(entry.stop.name), {ms: 6000});
   else toast(pending ? tDict.importDoneOffline(nm) : tDict.importDone(nm));
   if (state.sel === t.id) { renderDetail(t); drawSingle(t); } else openTour(t.id);
   ensureLivePlan(t);
@@ -10633,9 +10670,9 @@ async function createPlaceTour(place, walkMin, opts) {
   };
   TOURS.push(t);
   BY_ID[t.id] = t;
-  saveUserTours();
+  const saved = saveUserTours();
   renderPills();
-  toast(tDict.ntPlaceCreated(nm));
+  if (saved) toast(tDict.ntPlaceCreated(nm));
   if (!o.noOpen) openTour(t.id);
   ensureLivePlan(t);
   return t;
@@ -10651,16 +10688,23 @@ async function geocodeStop(name) {
 /* a shared connection that fits no tour: its destination becomes a new tour, the connection its outbound trip */
 async function newTourFromTrip() {
   const trip = pendingSharedTrip;
-  if (!trip) return;
-  const last = trip.legs[trip.legs.length - 1] || {};
-  const to = last.to || {};
-  const pl = isFinite(Number(to.lat)) && Number(to.lat) ? {name: trip.to, short: trip.to, lat: Number(to.lat), lon: Number(to.lon)} : await geocodeStop(trip.to);
-  if (!pl) { toast(T().ntNoPlace); return; }
+  if (!trip || newTourFromTrip.busy) return;
+  newTourFromTrip.busy = true;
   pendingSharedTrip = null;
   closeAppSheet();
-  const t = await createPlaceTour(pl, 180, {noOpen: true});
-  pendingSharedTrip = trip;
-  commitSharedTrip(t.id, "out");
+  try {
+    // a trip that ends at a base is the way home: the place it starts from is the tour
+    const home = ["jugenheim", "karlsruhe"].some(k => stopsMatch(trip.to, getBaseInfo(k).stopName || getBaseInfo(k).name));
+    const role = home ? "ret" : "out";
+    const name = home ? trip.from : trip.to;
+    const leg = home ? trip.legs[0] || {} : trip.legs[trip.legs.length - 1] || {};
+    const st = (home ? leg.from : leg.to) || {};
+    const pl = isFinite(Number(st.lat)) && Number(st.lat) ? {name, short: name, lat: Number(st.lat), lon: Number(st.lon)} : await geocodeStop(name);
+    if (!pl) { toast(T().ntNoPlace); return; }
+    const t = await createPlaceTour(pl, 180, {noOpen: true});
+    pendingSharedTrip = trip;
+    commitSharedTrip(t.id, role);
+  } finally { newTourFromTrip.busy = false; }
 }
 
 /* --- the "new tour" sheet --- */
@@ -10672,9 +10716,9 @@ function openNewTourSheet() {
   $("#appSheetBody").innerHTML = `<div class="nt">
     <button type="button" class="share-opt" id="ntGpxBtn"><strong>${esc(tDict.ntGpx)}</strong><span>${esc(tDict.ntGpxSub)}</span></button>
     <input type="file" id="ntGpxFile" accept=".gpx,application/gpx+xml,application/octet-stream,text/xml,application/xml" hidden>
-    <form class="nt-form" id="ntLinkForm">
+    <form class="nt-form" id="ntLinkForm" novalidate>
       <label for="ntLink">${esc(tDict.ntLinkLbl)}</label>
-      <div class="nt-row"><input id="ntLink" type="url" inputmode="url" autocomplete="off" placeholder="${esc(tDict.ntLinkPh)}"><button type="submit" class="act">${esc(tDict.ntLinkGo)}</button></div>
+      <div class="nt-row"><input id="ntLink" type="text" inputmode="url" autocomplete="off" placeholder="${esc(tDict.ntLinkPh)}"><button type="submit" class="act">${esc(tDict.ntLinkGo)}</button></div>
     </form>
     <form class="nt-form" id="ntPlaceForm">
       <label for="ntPlace">${esc(tDict.ntPlaceLbl)}</label>
@@ -10776,15 +10820,20 @@ async function setOwnCover(t, file) {
     db = await phOpen();
     const tx = db.transaction(["photos", "meta"], "readwrite");
     const done = phTx(tx);
-    tx.objectStore("photos").put(rec);
+    const ps = tx.objectStore("photos");
+    ps.getAll().onsuccess = ev => (ev.target.result || []).forEach(r => { if (r && r.tour === t.id && String(r.id).startsWith(`own-${t.id}-`)) ps.delete(r.id); });
+    ps.put(rec);
     const meta = tx.objectStore("meta");
     meta.get("covers").onsuccess = ev => meta.put(Object.assign({}, ev.target.result || {}, {[t.id]: rec.id}), "covers");
     await done;
     store.set("hasPhotos", true);
   } catch (e) {
-    toast(tDict.ownPhotoFail);
+    toast(e && (e.name === "QuotaExceededError" || /quota/i.test(String(e.message || ""))) ? tDict.ownPhotoQuota : tDict.ownPhotoFail);
     return;
-  } finally { if (db) db.close(); }
+  } finally {
+    if (db) db.close();
+    try { bmp.close(); } catch (e) {}
+  }
   await phLoad();
   toast(tDict.ownPhotoDone);
 }
@@ -10834,6 +10883,20 @@ function ownEditHTML(t) {
 function ownNoteHTML(t) {
   return t && t.note ? `<div class="box own-note"><h4>${esc(T().ownNoteTitle)}</h4><p>${esc(t.note)}</p></div>` : "";
 }
+/* after a new walking time: the recommended return of each kept plan is picked again */
+function reRecommendReturns(t) {
+  const wmin = Number(t.hike && t.hike.walkMin) || 60;
+  for (const days of Object.values(t.plans || {})) {
+    for (const [d, p] of Object.entries(days || {})) {
+      if (!p || !Array.isArray(p.alts_rev) || !p.alts_rev.length || !Array.isArray(p.fwd) || !p.fwd.length) continue;
+      const arr = toAbsMin(p.fwd[p.fwd.length - 1].arr) ?? 600;
+      let ri = p.alts_rev.findIndex(it => (toAbsMin(it[0].dep) ?? 0) >= arr + wmin + 30);
+      if (ri < 0) ri = p.alts_rev.length - 1;
+      days[d] = Object.assign({}, p, {rev: p.alts_rev[ri], recRevIdx: ri});
+    }
+  }
+  saveOwnPlans(t);
+}
 function saveOwnEdit(t) {
   const tDict = T();
   const name = ($("#ownName")?.value || "").trim();
@@ -10844,9 +10907,11 @@ function saveOwnEdit(t) {
   const w = Number($("#ownWalk")?.value);
   if ($("#ownWalk") && isFinite(w) && w >= 30) { t.hike.walkMin = Math.min(720, Math.round(w)); t.durationMin = t.hike.walkMin + 240; }
   t.editedAt = new Date().toISOString();
-  saveUserTours();
+  if ($("#ownWalk")) reRecommendReturns(t);
+  const ok = saveUserTours();
+  renderHeader();
   renderDetail(t);
-  toast(tDict.ownSaved);
+  if (ok) toast(tDict.ownSaved);
 }
 /* detail page buttons (calendar, share, edit) */
 $("#detail").addEventListener("click", e => {
@@ -10856,10 +10921,15 @@ $("#detail").addEventListener("click", e => {
   if (e.target.closest("#shareTourBtn")) { shareTourLink(t); return; }
   if (t.source !== "user") return;
   if (e.target.closest("#ownSaveBtn")) { saveOwnEdit(t); return; }
-  if (e.target.closest("#ownPhotoBtn")) { $("#ownPhotoFile")?.click(); return; }
+  if (e.target.closest("#ownPhotoBtn")) {
+    if (/\.github\.io$/i.test(location.hostname) || !window.indexedDB) { toast(T().ownPhotoWeb, {ms: 7000}); return; }
+    $("#ownPhotoFile")?.click();
+    return;
+  }
   if (e.target.closest("#ownGpxBtn")) { $("#ownGpxFile")?.click(); return; }
   if (e.target.closest("#ownCatalogBtn")) {
     t.catalogWish = !t.catalogWish;
+    t.editedAt = new Date().toISOString();
     saveUserTours();
     renderDetail(t);
     if (t.catalogWish) toast(T().ownCatalogToast, {ms: 5000});
@@ -12739,17 +12809,24 @@ if (!NATIVE && state.activeTrip && state.activeTrip.reminder) {
 ownPlansReady = loadOwnPlans().catch(() => {});
 if (location.protocol !== "file:") {
   setTimeout(() => { refreshOwnPlans().catch(() => {}); }, 5000);
-  window.addEventListener("online", () => { refreshOwnPlans().catch(() => {}); });
+  window.addEventListener("online", () => {
+    // what failed offline is worked out again now
+    TOURS.filter(t => t.source === "user" && !t.fromTimeline).forEach(t => Object.values(t.plans || {}).forEach(days => {
+      for (const d of Object.keys(days || {})) if (days[d] && days[d].failed) delete days[d];
+    }));
+    refreshOwnPlans().catch(() => {});
+  });
 }
 (function bootDeepLink() {
   const m = location.hash.match(/^#tour=([^&]+)/);
   if (!m) return;
-  const id = decodeURIComponent(m[1]);
+  let id = "";
+  try { id = decodeURIComponent(m[1]); } catch (e) { return; }
   if (!BY_ID[id]) return;
   // shared links carry day and base: shown as sent (not stored as the visitor's own choice)
   const q = new URLSearchParams(location.hash.slice(1));
   if (["wd", "sa", "so"].includes(q.get("day"))) { state.day = q.get("day"); renderDays(); }
-  if (OWN_BASES.includes(q.get("base"))) { state.base = q.get("base"); renderHeader(); }
+  if (OWN_BASES.includes(q.get("base")) && q.get("base") !== state.base) { state.base = q.get("base"); HOME = {...BASE_DEFAULTS[state.base]}; renderHeader(); }
   try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
   openTour(id);
 })();
