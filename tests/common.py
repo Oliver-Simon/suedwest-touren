@@ -609,7 +609,8 @@ class MobileAppHarness:
         self.context = self._browser.new_context(**ctx_kwargs)
         # weather on the tour page (Open-Meteo): a fixed forecast, so no test depends on (or loads) the real service;
         # a test can register its own route on the page, which takes precedence
-        self.context.route("https://api.open-meteo.com/**", _fake_weather)
+        if not self.offline_allowed:
+            self.context.route("https://api.open-meteo.com/**", _fake_weather)
         self.page = self.context.new_page()
         self._attach_listeners(self.page)
         return self

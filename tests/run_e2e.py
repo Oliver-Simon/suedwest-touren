@@ -32,7 +32,7 @@ TIER_MODULES = {
     4: "tests.test_tier4_scenarios",
 }
 
-EXPECTED_COUNTS = {1: 125, 2: 125, 3: 26, 4: 21}
+EXPECTED_COUNTS = {1: 125, 2: 125, 3: 26, 4: 25}
 EXPECTED_TOTAL = sum(EXPECTED_COUNTS.values())
 
 FORBIDDEN_IMPORT_ROOTS = {"scripts", "planner", "planer", "build_pwa", "make_icons"}

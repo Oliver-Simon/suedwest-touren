@@ -989,7 +989,7 @@ class TestTier4UxReview(unittest.TestCase):
             self.assertEqual([e for e in h.console_errors if "api.transitous.org" not in e], [])
 
 
-_MAPY_ALPHA = "0ABCD2EFGH4IJKLMN6OPQRST8UVWXYZ-1abcd3efgh5ijklmn7opqrst9uvwxyz"
+_MAPY_ALPHA = "0ABCD2EFGH4IJKLMN6OPQRST8UVWXYZ-1abcd3efgh5ijklmn7opqrst9uvwxyz."
 
 
 def _mapy_rc(points: list[tuple[float, float]]) -> str:
@@ -1197,3 +1197,158 @@ class TestTier4OwnTours(unittest.TestCase):
 
             self.assertEqual(h.page_errors, [])
             self.assertEqual([e for e in h.console_errors if "api.transitous.org" not in e], [])
+
+
+_CORS = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json"}
+
+
+def _fake_transitous(calls: dict[str, list[str]], stop: dict[str, Any], late_return: bool = False) -> Any:
+    """Transitous stand-in: stops next to any point, hourly trains (none on Sunday); with late_return the return
+    query (10:00 local) also yields a train at 00:05 the next night, as Transitous does when a day has few trains."""
+    import datetime as _dt
+    from urllib.parse import parse_qs, urlsplit
+
+    def handler(route: Any) -> None:
+        u = urlsplit(route.request.url)
+        q = parse_qs(u.query)
+        body: Any = {}
+        if u.path.endswith("/reverse-geocode"):
+            lat, lon = (float(x) for x in q["place"][0].split(","))
+            body = [{"name": stop["name"], "lat": lat + 0.001, "lon": lon + 0.001, "id": "t:1"}]
+        elif u.path.endswith("/geocode"):
+            body = [{"name": stop["name"], "lat": stop["lat"], "lon": stop["lon"], "id": "t:1"}]
+        elif u.path.endswith("/plan"):
+            calls.setdefault("plan", []).append(route.request.url)
+            t0 = _dt.datetime.strptime(q["time"][0], "%Y-%m-%dT%H:%M:%SZ")
+            fl = [float(x) for x in q["fromPlace"][0].split(",")]
+            tl = [float(x) for x in q["toPlace"][0].split(",")]
+            deps = [] if t0.weekday() == 6 else [t0 + _dt.timedelta(hours=k, minutes=7) for k in range(int(q["searchWindow"][0]) // 3600)]
+            if late_return and deps and t0.hour == 9:
+                deps.append(t0 + _dt.timedelta(hours=14, minutes=5))   # 23:05Z = 00:05 Berlin, next day
+            its = [{"legs": [{"mode": "REGIONAL_RAIL", "routeShortName": "RB 99", "headsign": "Testziel",
+                              "startTime": d.strftime("%Y-%m-%dT%H:%M:%SZ"), "endTime": (d + _dt.timedelta(minutes=48)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                              "from": {"name": "Teststart", "lat": fl[0], "lon": fl[1]}, "to": {"name": "Testziel", "lat": tl[0], "lon": tl[1]}}]}
+                   for d in deps]
+            body = {"itineraries": its}
+        route.fulfill(status=200, headers=_CORS, body=json.dumps(body))
+    return handler
+
+
+def _gpx(name: str, lat0: float, lon0: float, n: int = 40) -> str:
+    return ('<?xml version="1.0"?><gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>' + name + "</name><trkseg>"
+            + "".join(f'<trkpt lat="{lat0 + i * 0.001:.5f}" lon="{lon0 + i * 0.0012:.5f}"><ele>{200 + i}</ele></trkpt>' for i in range(n))
+            + "</trkseg></trk></gpx>")
+
+
+def _fresh_app(h: MobileAppHarness, ui: AppUI, url: str) -> None:
+    ui.open_url(url)
+    h.page.evaluate("() => { localStorage.clear(); localStorage.setItem('sw:base', JSON.stringify('jugenheim')); localStorage.setItem('sw:day', JSON.stringify('wd')); }")
+    h.page.reload(wait_until="domcontentloaded")
+    ui.wait_for_cards()
+
+
+class TestTier4OwnToursReview(unittest.TestCase):
+    """Antigravity's review of the own-tour features (09.12.2026), one scenario per confirmed P1 finding."""
+
+    def test_t4_022_mapy_link_with_every_rc_character_and_rc_at_the_end(self) -> None:
+        """Mapy's rc alphabet has 64 characters (the 64th is "."); a link whose rc ends with "." keeps it."""
+        from urllib.parse import parse_qs, urlsplit, unquote
+        cfg, _ = _cfg_loader()
+        # waypoints whose code uses the 64th character and ends with it
+        base = [(49.6512, 8.6981), (49.6600, 8.7104)]
+        wps = None
+        for k in range(4000):
+            cand = base + [(49.6731 + k * 0.00001, 8.7202)]
+            rc = _mapy_rc(cand)
+            if rc.endswith("."):
+                wps = cand
+                break
+        self.assertIsNotNone(wps, "no waypoint set whose code ends with '.'")
+        calls: dict[str, list[str]] = {}
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            pg = h.page
+            pg.route("https://api.transitous.org/**", _fake_transitous(calls, {"name": "Testhalt", "lat": 49.66, "lon": 8.71}))
+
+            def brouter(route: Any) -> None:
+                calls.setdefault("brouter", []).append(route.request.url)
+                ll = [tuple(float(v) for v in p.split(",")) for p in unquote(parse_qs(urlsplit(route.request.url).query)["lonlats"][0]).split("|")]
+                coords = [[lo, la, 300] for lo, la in ll]
+                route.fulfill(status=200, headers=_CORS, body=json.dumps({"features": [{"geometry": {"coordinates": coords}}]}))
+            pg.route("https://brouter.de/**", brouter)
+            _fresh_app(h, ui, srv.base_url)
+            pg.locator('#pills .pill[data-f="new"]').click()
+            pg.fill("#ntLink", f"Schau mal: https://mapy.com/de/turisticka?planovani-trasy&x=8.71&y=49.66&z=13&rc={_mapy_rc(wps)}")
+            pg.locator("#ntLinkForm button[type=submit]").click()
+            pg.wait_for_function("() => /Testhalt/.test(document.querySelector('#detail h2')?.innerText || '')", timeout=10000)
+            got = [tuple(float(v) for v in p.split(",")) for p in unquote(parse_qs(urlsplit(calls["brouter"][0]).query)["lonlats"][0]).split("|")]
+            self.assertEqual(len(got), len(wps))
+            for (lon, lat), (wlat, wlon) in zip(got, wps):
+                self.assertAlmostEqual(lat, wlat, places=4)
+                self.assertAlmostEqual(lon, wlon, places=4)
+            self.assertEqual(h.page_errors, [])
+
+    def test_t4_023_replacing_the_track_updates_map_and_mapy_link_at_once(self) -> None:
+        """Replacing an own tour's track shows the new track right away (map line, Mapy route link), not after a reload."""
+        from urllib.parse import parse_qs, urlsplit
+        cfg, _ = _cfg_loader()
+        calls: dict[str, list[str]] = {}
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            pg = h.page
+            pg.route("https://api.transitous.org/**", _fake_transitous(calls, {"name": "Testhalt", "lat": 49.7, "lon": 8.7}))
+            _fresh_app(h, ui, srv.base_url)
+            pg.evaluate("g => window.swHandleShared({kind: 'file', name: 'a.gpx', text: g})", _gpx("Strecke A", 49.70, 8.70))
+            ui.wait_for_detail()
+            mapy = lambda: parse_qs(urlsplit(pg.locator('#detail a[data-app="mapy"]').first.get_attribute("href") or "").query).get("start", [""])[0]
+            pg.wait_for_function("() => /start=8\\.70000,49\\.70000/.test(document.querySelector('#detail a[data-app=\"mapy\"]')?.href || '')", timeout=8000)
+            pg.locator('#dtTabs [data-page="info"]').click()
+            pg.set_input_files("#ownGpxFile", files=[{"name": "b.gpx", "mimeType": "application/gpx+xml", "buffer": _gpx("Strecke B", 49.40, 8.60).encode()}])
+            try:
+                pg.wait_for_function("() => /start=8\\.60000,49\\.40000/.test(document.querySelector('#detail a[data-app=\"mapy\"]')?.href || '')", timeout=8000)
+            except Exception:
+                pass
+            self.assertEqual(mapy(), "8.60000,49.40000", "Mapy link still shows the old track")
+            self.assertEqual(h.page_errors, [])
+
+    def test_t4_024_return_after_midnight_is_the_last_safe_return(self) -> None:
+        """Live returns are ordered over midnight: a train at 00:05 is the last one, not the first."""
+        cfg, _ = _cfg_loader()
+        calls: dict[str, list[str]] = {}
+        nominatim = [{"display_name": "Lindenfels, Hessen", "name": "Lindenfels", "lat": "49.6840", "lon": "8.7800"}]
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            pg = h.page
+            pg.route("https://api.transitous.org/**", _fake_transitous(calls, {"name": "Testhalt", "lat": 49.68, "lon": 8.78}, late_return=True))
+            pg.route("https://nominatim.openstreetmap.org/**", lambda r: r.fulfill(status=200, headers=_CORS, body=json.dumps(nominatim)))
+            _fresh_app(h, ui, srv.base_url)
+            pg.locator('#pills .pill[data-f="new"]').click()
+            pg.fill("#ntPlace", "Lindenfels")
+            pg.locator("#ntPlaceForm button[type=submit]").click()
+            pg.locator(".geo-item[data-nt-place]").first.click()
+            ui.wait_for_detail()
+            pg.wait_for_function("() => document.querySelector('#detail').innerText.includes('RB 99')", timeout=10000)
+            txt = ui.detail_text() + pg.locator("#dtPage-fahrten").inner_text()
+            self.assertRegex(txt, r"00:05\D", "the 00:05 train is missing")
+            self.assertIn("00:05", pg.locator("#dtPage-fahrten .chip.ok").first.inner_text(), "00:05 is not the last safe return")
+            self.assertNotRegex(txt, r"\b24:\d\d\b")
+            self.assertEqual(h.page_errors, [])
+
+    def test_t4_025_broken_deep_link_and_weather_failure_do_not_break_the_app(self) -> None:
+        """A cut-off link (#tour=%E0%A4%A) must not stop the start; a failing weather service only hides the weather."""
+        cfg, _ = _cfg_loader()
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            pg = h.page
+            pg.route("https://api.open-meteo.com/**", lambda r: r.fulfill(status=503, headers=_CORS, body=""))
+            ui.open_url(srv.base_url)
+            pg.goto(f"{srv.base_url}#tour=%E0%A4%A")
+            pg.reload(wait_until="domcontentloaded")
+            ui.wait_for_cards()
+            self.assertEqual(h.page_errors, [], "the broken link stopped the app start")
+            ui.open_card_index(0)
+            ui.wait_for_detail()
+            pg.wait_for_timeout(2500)
+            self.assertNotIn("°C", ui.detail_text())
+            self.assertEqual(h.page_errors, [])
+            self.assertEqual([e for e in h.console_errors if "open-meteo" not in e], [])

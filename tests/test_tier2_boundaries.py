@@ -1032,7 +1032,10 @@ class TestT2_F16_BaseSwitcherBoundaries(unittest.TestCase):
             ui.open_url(srv.base_url)
             ui.open_card_index(0)
             # the tour page adds the weather for the day a moment after opening: compare the settled page
-            h.page.wait_for_selector("#detail .wx:not([hidden])", timeout=6000)
+            try:
+                h.page.wait_for_function("() => (document.querySelector('#detail')?.innerText || '').includes('°C')", timeout=5000)
+            except Exception:
+                h.page.wait_for_timeout(500)   # no weather for that day: nothing to wait for
             t0 = ui.detail_text()
             ui.switch_base("karlsruhe")
             ui.switch_base("jugenheim")
