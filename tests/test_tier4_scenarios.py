@@ -1352,3 +1352,34 @@ class TestTier4OwnToursReview(unittest.TestCase):
             self.assertNotIn("°C", ui.detail_text())
             self.assertEqual(h.page_errors, [])
             self.assertEqual([e for e in h.console_errors if "open-meteo" not in e], [])
+
+
+class TestTier4OwnToursNoStop(unittest.TestCase):
+    def test_t4_026_track_end_without_nearby_stop_still_gets_connections(self) -> None:
+        """Device test 09.12.2026: a track ending deep in the forest has no stop nearby (Transitous answers with no
+        stops). That is not "offline": the tour plans from the track ends themselves and shows its connections."""
+        from urllib.parse import urlsplit
+        cfg, _ = _cfg_loader()
+        calls: dict[str, list[str]] = {}
+        inner = _fake_transitous(calls, {"name": "Testhalt", "lat": 49.7, "lon": 8.7})
+
+        def no_stops(route: Any) -> None:
+            if urlsplit(route.request.url).path.endswith("/reverse-geocode"):
+                route.fulfill(status=200, headers=_CORS, body="[]")
+            else:
+                inner(route)
+        with StaticServer(cfg.root) as srv, MobileAppHarness() as h:
+            ui = AppUI(h.page)
+            pg = h.page
+            pg.route("https://api.transitous.org/**", no_stops)
+            _fresh_app(h, ui, srv.base_url)
+            pg.evaluate("g => window.swHandleShared({kind: 'file', name: 'wald.gpx', text: g})", _gpx("Waldrunde", 49.67, 8.72))
+            ui.wait_for_detail()
+            try:
+                pg.wait_for_function("() => document.querySelector('#detail').innerText.includes('RB 99')", timeout=10000)
+            except Exception:
+                pass
+            self.assertIn("RB 99", ui.detail_text(), "no connections for a track without a stop at its end")
+            self.assertEqual(pg.locator("#livePlanRetryBtn").count(), 0)
+            self.assertGreaterEqual(len(calls.get("plan", [])), 2)
+            self.assertEqual(h.page_errors, [])
